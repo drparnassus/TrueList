@@ -42,7 +42,7 @@ AgentR runs only when asked. It reviews the implementation for redundant logic, 
 
 ## Safety
 
-- Do not paste, print, or commit secrets.
+- Do not paste, print, or commit secrets. Do not read or touch .env.
 - Use environment variable names in docs and examples, never values.
 - Do not add or edit markdown docs without explicit user approval.
 - The exception is [docs/progress.md](docs/progress.md): a build agent appends one Log entry when the slice is done and updates Current state. AgentR appends one Review agents entry and does not change Current state. Do not rewrite earlier entries.
