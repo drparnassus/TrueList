@@ -1,12 +1,25 @@
 """TrueList FastAPI application.
 
-Product routes are added by later agents. This scaffold exposes GET /health
-for local and deploy checks.
+Product routes follow the frozen API contract. GET /health remains for
+local and deploy checks.
 """
+
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-app = FastAPI(title="TrueList")
+from app.db import init_db
+from app.routes import router
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    init_db()
+    yield
+
+
+app = FastAPI(title="TrueList", lifespan=lifespan)
+app.include_router(router)
 
 
 @app.get("/health")

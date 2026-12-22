@@ -4,8 +4,8 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Agent 3, match and merge
-- Next agent: Agent 4, API and persistence
+- Last completed agent: Agent 4, API and persistence
+- Next agent: Agent 5, frontend, and Agent 6, CI and deploy
 - Blockers: none
 - Frontend: Agent 5 is one pass after Agent 4, against the real API. Do not start Agent 5a or a mocked shell. Earlier log notes that mention Agent 5a are superseded.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
@@ -208,3 +208,36 @@ AgentR reviews do not change Current state or Next agent.
   - Build audit drafts with `app.pipeline.audit.audit_event`. Match and merge already emit drafts for auto-cluster, field selection, outlier discard, and merged losers.
   - Weak-match review drafts live on `MatchResult.review_item_drafts`. Field-conflict drafts live on `MergeDecision.review_item_drafts`.
   - Do not reopen `backend/app/contracts/`. Agent 4 owns API orchestration, Neon/Lambda sessions, and persistence. Do not start a mocked frontend shell.
+
+### 2026-12-22 — Agent 4 — API and persistence
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `backend/app/db.py`
+  - `backend/app/main.py`
+  - `backend/app/routes.py`
+  - `backend/app/services.py`
+  - `backend/requirements.txt`
+  - `backend/tests/test_api.py`
+  - `backend/tests/test_health.py`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pip install -r backend/requirements.txt`
+  - `python -m pytest -q`
+  - Neon connect, `init_db()`, import, engine dispose, and re-read through the API
+- Tests: 63 passed (`test_contracts.py` 11, `test_health.py` 1, Agent 2 tests 31, Agent 3 tests 12, Agent 4 tests 8)
+- Access:
+  - Requested: Neon project/database and a local `.env` with `DATABASE_URL` set to the pooled connection string. Asked for setup only, not secret values.
+  - Confirmed: user reported the setup was done. `.env` exists and `DATABASE_URL` is configured. Connection and table creation succeeded. Secret values were not recorded.
+- Open issues:
+  - FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+  - `scripts/run-backend.sh` does not export `.env` itself. The API loads repo-root `.env` on startup when `DATABASE_URL` is unset in the process environment.
+- Notes for the next agent:
+  - Copy `.env.example` to `.env` and set `DATABASE_URL` to the Neon pooled URL. Do not commit `.env`. The API reads that file and does not fall back to SQLite.
+  - Sessions use NullPool and short-lived connections. Tests point `DATABASE_URL` at SQLite and do not need Neon.
+  - Product routes are the frozen `API_ROUTES`. `POST /api/imports` takes multipart field `file`. Schema failures return 400 and leave canonical properties unchanged.
+  - Pipeline order is stage → coerce → validate → match → merge. Cleaning rules stay in the pack and pipeline.
+  - Review approve, reject, and edit persist. Trusted export is `GET /api/exports/properties.csv`.
+  - A later import does not overwrite a reviewer-edited canonical row; it opens an `import_conflict` review item.
+  - Agent 5 should use this real API. Agent 6 still owns CI, Lambda, and deploy. Do not reopen `backend/app/contracts/`.
