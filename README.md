@@ -4,7 +4,7 @@ TrueList is a property-data desk for a manager who cannot trust incoming listing
 
 **Live URL:** https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/
 **Track:** 3, Messy Property Data
-**Video walkthrough:** YOUR_WALKTHROUGH_VIDEO_URL
+**Video walkthrough:** https://youtu.be/RPHXpzJ83_g
 
 ## The problem
 
