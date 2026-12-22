@@ -73,57 +73,30 @@ else
   aws_cli lambda wait function-active --function-name "$FUNCTION_NAME"
 fi
 
-if aws_cli lambda get-function-url-config --function-name "$FUNCTION_NAME" >/dev/null 2>&1; then
-  aws_cli lambda update-function-url-config \
-    --function-name "$FUNCTION_NAME" \
-    --auth-type AWS_IAM \
-    --query FunctionUrl \
-    --output text >/dev/null
-else
-  aws_cli lambda create-function-url-config \
-    --function-name "$FUNCTION_NAME" \
-    --auth-type AWS_IAM \
-    --query FunctionUrl \
-    --output text >/dev/null
-fi
-
-# Drop any earlier public invoke grant. IAM auth must stay private.
-aws_cli lambda remove-permission \
-  --function-name "$FUNCTION_NAME" \
-  --statement-id FunctionURLAllowPublicAccess \
-  >/dev/null 2>&1 || true
-
-FUNCTION_URL="$(aws_cli lambda get-function-url-config \
+# Preserve the existing Function URL auth type and resource policy.
+# Those are administrator-managed. This deploy user must not change them.
+if ! FUNCTION_URL="$(aws_cli lambda get-function-url-config \
   --function-name "$FUNCTION_NAME" \
   --query FunctionUrl \
+  --output text)"; then
+  echo "Missing Function URL for $FUNCTION_NAME. Create it before deploying." >&2
+  exit 1
+fi
+AUTH_TYPE="$(aws_cli lambda get-function-url-config \
+  --function-name "$FUNCTION_NAME" \
+  --query AuthType \
   --output text)"
 FUNCTION_URL="${FUNCTION_URL%/}/"
 
 echo "Function URL: ${FUNCTION_URL}"
-echo "Auth type: AWS_IAM"
+echo "Auth type: ${AUTH_TYPE}"
 echo "Set DATABASE_URL on the Lambda function in the AWS console before the live check."
 
 if [[ "$SKIP_LIVE_CHECK" == "1" ]]; then
-  echo "Skipped signed live URL check."
+  echo "Skipped live URL check."
   exit 0
 fi
 
-if [[ -n "${AWS_PROFILE:-}" ]]; then
-  eval "$(aws --profile "$AWS_PROFILE" configure export-credentials --format env)"
-fi
-if [[ -z "${AWS_ACCESS_KEY_ID:-}" || -z "${AWS_SECRET_ACCESS_KEY:-}" ]]; then
-  echo "AWS credentials are required to sign the private Function URL check." >&2
-  exit 1
-fi
-
-echo "Signed live URL check: ${FUNCTION_URL}health"
-CURL_ARGS=(
-  -fsS
-  --aws-sigv4 "aws:amz:${REGION}:lambda"
-  --user "${AWS_ACCESS_KEY_ID}:${AWS_SECRET_ACCESS_KEY}"
-)
-if [[ -n "${AWS_SESSION_TOKEN:-}" ]]; then
-  CURL_ARGS+=(-H "x-amz-security-token: ${AWS_SESSION_TOKEN}")
-fi
-curl "${CURL_ARGS[@]}" "${FUNCTION_URL}health"
+echo "Live URL check: ${FUNCTION_URL}health"
+curl -fsS "${FUNCTION_URL}health"
 echo

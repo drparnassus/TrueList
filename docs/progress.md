@@ -4,11 +4,11 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Agent 7 completion pass, after review
+- Last completed agent: Public Function URL access
 - Next agent: docs and submission, with human edit
 - Blockers: none
-- Frontend: local core flow verified after a TrueList-only table reset and a seed import through the Import screen: report, paged review queue, one edit, refresh persistence, property history, export, and phone-width layout.
-- Deploy: private GitHub repo and IAM-authenticated Lambda Function URL. Browser click does not open the live URL. Completion-pass fixes are local and have not been committed, pushed, or redeployed. AWS permissions were left unchanged.
+- Frontend: public Function URL loads without AWS credentials. Import report is visible in the browser. Earlier live core-flow checks still apply.
+- Deploy: private GitHub repo `main` at `fe6149f`. Administrator set Function URL auth to `NONE`. Unsigned public API checks returned 200. Local deploy script now reads and preserves the existing Function URL auth and resource policy. That script change is uncommitted. `origin/main` still contains the old script that would reset auth to `AWS_IAM` and remove the public invoke grant. Deploy-user IAM restrictions were left unchanged. Database was not reset.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
@@ -485,3 +485,90 @@ AgentR reviews do not change Current state or Next agent.
   - Review rebuilds restore `zip_class`, rebuild `date_outcomes` by re-coercing current working values, keep identity issues, and leave untouched open-review records `pending_review`.
   - Review and Properties page with `limit`/`offset`. Import history uses the live open-review count.
   - Do not reopen `backend/app/contracts/`. Do not commit, push, redeploy, or change AWS permissions unless the user asks.
+
+### 2026-12-22 — Live deployment and verification
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `docs/progress.md`
+- Commands run:
+  - `git push -u origin HEAD:main`
+  - `gh run watch 51151588520 --repo drparnassus/TrueList --exit-status`
+  - Signed live checks with profile `truelist` in `us-east-2` for `/health`, `/`, `/api/rules`, `/api/imports`, `/api/review-items`, `/api/properties`, `/api/clusters/{id}`, and `/api/exports/properties.csv`
+  - Unsigned `GET /health` against the Function URL
+  - Temporary local SigV4 proxy on `127.0.0.1:8787` for browser verification of the IAM Function URL
+  - Browser pass through that proxy: report, paged review queue, persisted listed-date edit, refresh, property history, export click, phone width
+- Tests: GitHub Actions pytest: 76 passed, 1 skipped. The skip is the SPA packaging test, because CI builds the SPA after pytest. Signed live `GET /health` returned `{"status":"ok"}`. Unsigned live `GET /health` returned 403.
+- Open issues:
+  - The live Function URL still uses `AWS_IAM`, so a normal browser click cannot open the app.
+  - The GitHub repo is still private.
+  - Challenge submission still needs a later approved switch to a clickable URL, plus a public or shared repo.
+  - GitHub Actions warned that `actions/checkout@v4`, `actions/download-artifact@v4`, and `aws-actions/configure-aws-credentials@v4` still target Node.js 20.
+  - Frozen routes still have no `GET /api/review-items/{id}`.
+  - This progress entry is local until the user asks to commit it.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - Auth type is `AWS_IAM`. Sign requests with profile `truelist` in `us-east-2`. Do not make the URL public unless the user approves the submission switch.
+  - Push went to `origin/main`. Local branch remains `master` tracking `origin/main`.
+  - Actions run: `https://github.com/drparnassus/TrueList/actions/runs/51151588520`
+  - Live and local APIs share the same Neon data. After redeploy, the latest seed import still has 187 rows, 79 open reviews, 60 trusted properties, and a trusted export with no truncated ZIPs. The earlier listed-date review edit is still persisted.
+  - Live verification reused that persisted import. The database was not reset, and no new live import or review write was made.
+  - Do not read `.env` or Lambda environment values. `DATABASE_URL` remains set on the function.
+  - Do not reopen `backend/app/contracts/`. Do not change AWS permissions unless the user asks.
+
+### 2026-12-22 — Public Function URL access
+
+- Status: blocked
+- Model tier: Medium
+- Files changed:
+  - `scripts/deploy-lambda.sh`
+  - `.env.example`
+  - `docs/progress.md`
+- Commands run:
+  - `aws lambda get-function-url-config --function-name truelist --profile truelist --region us-east-2`
+  - Unsigned `GET /health` against the Function URL
+  - `aws lambda update-function-url-config --function-name truelist --auth-type NONE`
+  - `aws lambda add-permission` for `lambda:InvokeFunctionUrl` and URL-only `lambda:InvokeFunction`
+- Tests: Live Function URL auth is still `AWS_IAM`. Unsigned `GET /health` still returns 403.
+- Access:
+  - Requested: allow IAM user `truelist-deploy` to call `lambda:UpdateFunctionUrlConfig` on function `truelist`, including auth type `NONE`, and to call `lambda:AddPermission` on that function so the public Function URL policy can be attached. Asked for setup only, not secret values. GitHub Actions uses the same deploy identity, so the next `main` deploy will also need those actions.
+  - Confirmed: not yet.
+- Open issues:
+  - Live URL is still private until the deploy user can update Function URL auth and add the resource policy.
+  - Do not push the local deploy-script change until those permissions exist, or the next GitHub Actions deploy will fail.
+  - The GitHub repo is still private.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - After the user confirms the deploy-user permission update, set Function URL auth to `NONE`, add `FunctionURLAllowPublicAccess` and `FunctionURLInvokeAllowPublicAccess`, then verify the URL with unsigned requests.
+  - Public invoke must stay limited to the Function URL. Do not grant unrestricted `lambda:InvokeFunction`.
+  - Do not change the database or unrelated IAM permissions.
+  - Do not read `.env` or Lambda environment values.
+
+### 2026-12-22 — Public Function URL access, preserve on deploy
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `scripts/deploy-lambda.sh`
+  - `.env.example`
+  - `docs/progress.md`
+- Commands run:
+  - `aws lambda get-function-url-config --function-name truelist --profile truelist --region us-east-2`
+  - Unsigned public checks for `/health`, `/`, `/api/rules`, `/api/imports`, `/api/review-items`, `/api/properties`, and `/api/exports/properties.csv`
+  - Browser open of the public Function URL with no AWS credentials
+  - Script scan for Function URL auth or resource-policy mutation commands
+- Tests: Function URL auth is `NONE`. Unsigned public API checks returned 200. Public Import report loaded in the browser. Local deploy script contains no `update-function-url-config`, `create-function-url-config`, `add-permission`, or `remove-permission` calls.
+- Access:
+  - Requested earlier: deploy-user permission to change Function URL auth and add public invoke statements. User declined that change and kept the existing deploy-user IAM restrictions.
+  - Confirmed: user set Function URL auth to `NONE` as administrator and confirmed the app loads in an incognito window.
+- Open issues:
+  - The preserve-auth deploy script is local until the user asks to commit and push. Until then, a GitHub Actions deploy from current `origin/main` would still try to reset the Function URL to `AWS_IAM` and remove the public invoke grant.
+  - The GitHub repo is still private.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - Auth type is `NONE`. Callers do not need to sign requests.
+  - Deploy updates function code and runtime configuration only. It reads the existing Function URL and does not change auth type or the resource policy.
+  - Keep the existing `truelist-deploy` IAM restrictions. Do not grant that user Function URL auth or permission-policy changes.
+  - Do not change the database unless the user asks.
+  - Do not read `.env` or Lambda environment values.
