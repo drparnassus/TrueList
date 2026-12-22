@@ -16,3 +16,15 @@ def test_default_pack_loads_and_validates() -> None:
     )
     assert pack.outlier.min_sample_size >= 3
     assert "County Records" in pack.source_aliases.values()
+    for rule_id in (
+        "money_bounds_list_price",
+        "money_bounds_arv_estimate",
+        "money_bounds_repair_estimate",
+        "money_bounds_rent_estimate",
+        "area_bounds_sqft",
+        "area_bounds_lot_sqft",
+        "outlier_numeric",
+        "ratio_list_price_arv",
+        "ratio_price_per_sqft",
+    ):
+        assert pack.rule_by_id(rule_id).action == "review"

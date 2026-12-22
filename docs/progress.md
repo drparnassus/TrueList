@@ -159,6 +159,49 @@ AgentR reviews do not change Current state or Next agent.
   - Most of the edits were Agent 7 bugfixes: review rebuild, paging, live counts, data reset, and seed re-import. The truncated-ZIP review action was a later user request on top of those fixes.
   - Do not commit, push, redeploy, or change AWS permissions unless the user asks.
 
+### 2026-12-22 — AgentR — data-integrity review and trust-policy change
+
+- Status: changes applied
+- Model tier: High
+- Review scope: whole implementation, with extra attention to trusted export, review queue, quality by source, matching, and source normalization. User approved only the trust-policy change.
+- Findings:
+  - Extreme list prices and square footage in the live trusted export were flagged by bounds, outliers, or ratio rules, then exported because those rules used `flag`. Flagged records count as trusted.
+  - Per-source quality snapshots copy import-wide `counts_before` / `counts_after`. Scores themselves are per source.
+  - Unknown source labels are stored from the slug title case, so `Agent spreadsheet` becomes `Agent_spreadsheet`. Concatenated known labels such as `CountyRecords` miss the alias map and lose source precedence.
+  - The v1 matcher auto-clusters on normalized address + state. City is not part of that key. Live data did not show a silent cross-city merge; a generated same-state different-city pair auto-clustered and then opened field-conflict review.
+  - Report trusted count, trusted properties, and export row count currently agree. The Properties list defaults to all houses, including held rows. Property detail can badge a flagged house Trusted.
+- Recommendations:
+  - Send money bounds, area bounds, outliers, and ratio checks to review so they stay out of the trusted export.
+  - Leave matching contracts, source normalization, and per-source count math unchanged until a later approved pass.
+  - Refresh existing imported data only after the new pack is running, by re-importing through the product. Do not rewrite Neon from this review.
+- Approved changes:
+  - User approved only issue 1: change money bounds, area bounds, outlier, and ratio rule actions from `flag` to `review`, add targeted regression tests, and leave architecture and matching contracts unchanged.
+- Files changed:
+  - `backend/app/rules/default_pack.json`
+  - `backend/tests/test_validate.py`
+  - `backend/tests/test_api.py`
+  - `backend/tests/test_rule_pack.py`
+  - `docs/design.md`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pytest -q`
+- Tests: 82 passed. FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+- Open issues:
+  - Known limitation: existing imported rows still carry the old `flag` actions, trusted flags, and export membership. A pack change does not rewrite stored records.
+  - Known limitation: per-source quality counts still copy import-wide problem-type counts.
+  - Known limitation: source normalization can store `Agent_spreadsheet`, and concatenated known labels can miss precedence.
+  - Known limitation: exact matching still keys on normalized address + state, not city.
+  - Known limitation: MAD can miss a tiny value when a few huge values inflate the spread. Bounds and ratio checks still catch many of those rows, and those checks now go to review.
+  - Known limitation: missing important fields, including blank ZIP, still use `flag` and can remain in the trusted export.
+  - Known limitation: import report `trusted_count` stays at the import-time snapshot after later review actions. Open-review count is live.
+  - Known limitation: Properties list defaults to all houses, while export is trusted only. Search does not include source, despite the placeholder.
+  - The live Function URL still serves the previous deploy until the user asks to push and redeploy.
+- Notes:
+  - Current state and Next agent were not changed by this AgentR entry.
+  - Default pack version is now `1.0.1`.
+  - Existing Neon data was not reset or re-imported.
+  - Do not commit, push, redeploy, or change the database unless the user asks.
+
 ## Log
 
 ### YYYY-MM-DD — Agent N — short slice name

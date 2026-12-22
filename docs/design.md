@@ -203,6 +203,8 @@ Severity examples, all parameterized:
 
 Default bounds are residential policy. They are stored with the rule pack and documented in the decision log. They are not copied from outliers observed in the sample file. Changing a threshold later is a config change.
 
+Money bounds, area bounds, statistical outliers, and the list-price ratio checks use `review`. Those records stay out of the trusted export until a reviewer resolves them. Missing important fields and unresolved city-spelling disagreements still use `flag`.
+
 That is the hook for rules a non-engineer can read and adjust: v1 stores readable rule definitions; a later UI edits the same records. v1 exposes the active pack read-only.
 
 ### City, source, date, and ZIP handling
@@ -324,7 +326,7 @@ Required coverage:
 - dates: unambiguous, forced DMY/MDY, ambiguous, impossible
 - ZIP: 5-digit, ZIP+4, missing, wrong length
 - missing vs invalid vs suspicious, using generated values
-- outliers: a generated tiny or huge number in an otherwise normal cohort is flagged
+- outliers: a generated tiny or huge number in an otherwise normal cohort goes to review and stays out of the trusted export
 - matching: suffix and case variants cluster; same unreliable id with different addresses does not
 - merge: cluster consensus beats a single outlier; two valid disagreements open review
 - import guard: bad headers leave canonical rows unchanged

@@ -387,6 +387,41 @@ def test_cluster_detail_is_available_after_duplicate_import(client: TestClient) 
     assert len(cluster.json()["members"]) == 2
 
 
+def _assert_held_out_of_export(client: TestClient, address: str, field: str) -> None:
+    items = client.get(
+        "/api/review-items",
+        params={"status": "open", "kind": "suspicious_value"},
+    ).json()["items"]
+    assert any(item["field"] == field for item in items)
+    properties = client.get("/api/properties", params={"limit": 50}).json()["items"]
+    held = next(item for item in properties if item["address"] == address)
+    assert held["trusted"] is False
+    export = client.get("/api/exports/properties.csv")
+    rows = list(csv.DictReader(io.StringIO(export.text)))
+    assert not any(row["id"] == held["id"] for row in rows)
+
+
+def test_money_bound_goes_to_review_and_stays_out_of_export(client: TestClient) -> None:
+    response = _upload(client, csv_bytes([clean_row(address="31 Oak Street", list_price="5000")]))
+    assert response.status_code == 200
+    _assert_held_out_of_export(client, "31 Oak Street", "list_price")
+
+
+def test_area_bound_goes_to_review_and_stays_out_of_export(client: TestClient) -> None:
+    response = _upload(client, csv_bytes([clean_row(address="32 Oak Street", sqft="50")]))
+    assert response.status_code == 200
+    _assert_held_out_of_export(client, "32 Oak Street", "sqft")
+
+
+def test_ratio_check_goes_to_review_and_stays_out_of_export(client: TestClient) -> None:
+    response = _upload(
+        client,
+        csv_bytes([clean_row(address="33 Oak Street", list_price="250000", arv_estimate="20000")]),
+    )
+    assert response.status_code == 200
+    _assert_held_out_of_export(client, "33 Oak Street", "list_price")
+
+
 def test_truncated_zip_goes_to_review_and_stays_out_of_export(client: TestClient) -> None:
     response = _upload(client, csv_bytes([clean_row(address="22 Pine Street", zip="1234")]))
     assert response.status_code == 200
