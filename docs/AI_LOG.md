@@ -32,4 +32,4 @@ I would not trust AI to independently manage credentials or security permissions
 
 ## Full history
 
-https://github.com/drparnassus/TrueList/tree/main/docs/ai-history?utm_source=chatgpt.com
+https://github.com/drparnassus/TrueList/tree/main/docs/ai_history?utm_source=chatgpt.com
