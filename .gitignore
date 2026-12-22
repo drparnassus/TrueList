@@ -26,6 +26,9 @@ frontend/dist-ssr/
 .DS_Store
 .idea/
 
+# Local backups
+*.bak
+
 # Docs
 # docs/
 # agents.md
