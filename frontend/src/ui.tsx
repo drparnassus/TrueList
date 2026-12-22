@@ -134,3 +134,41 @@ export function Field({
 
 export const inputClass =
   'min-h-11 w-full rounded-xl border border-stone-300 bg-white px-3 py-2 text-sm text-stone-900 outline-none focus:border-teal-700'
+
+export function Pager({
+  total,
+  limit,
+  offset,
+  onOffset,
+}: {
+  total: number
+  limit: number
+  offset: number
+  onOffset: (offset: number) => void
+}) {
+  if (total <= limit) {
+    return null
+  }
+  const start = total === 0 ? 0 : offset + 1
+  const end = Math.min(offset + limit, total)
+  return (
+    <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="text-sm text-stone-600">
+        Showing {start}–{end} of {total}
+      </p>
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <Button type="button" tone="secondary" disabled={offset === 0} onClick={() => onOffset(Math.max(0, offset - limit))}>
+          Previous
+        </Button>
+        <Button
+          type="button"
+          tone="secondary"
+          disabled={offset + limit >= total}
+          onClick={() => onOffset(offset + limit)}
+        >
+          Next
+        </Button>
+      </div>
+    </div>
+  )
+}

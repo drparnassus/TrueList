@@ -10,7 +10,7 @@ from __future__ import annotations
 import csv
 import hashlib
 import io
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
@@ -46,6 +46,7 @@ from app.contracts.enums import (
     ImportStatus,
     ReviewItemKind,
     ReviewItemStatus,
+    ZipClass,
 )
 from app.contracts.field_catalog import FIELD_CATALOG, QUALITY_FIELDS, V1_FIELD_NAMES
 from app.contracts.models import (
@@ -695,6 +696,38 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
             )
         )
 
+    rewritten_property_ids = {row.id for row in property_by_cluster.values()}
+    if rewritten_property_ids:
+        stale_reviews = session.scalars(
+            select(ReviewItemRow).where(
+                ReviewItemRow.status == ReviewItemStatus.OPEN.value,
+                ReviewItemRow.import_id != import_row.id,
+                ReviewItemRow.property_id.in_(rewritten_property_ids),
+            )
+        ).all()
+        for stale in stale_reviews:
+            stale.status = ReviewItemStatus.REJECTED.value
+            stale.resolved_at = utcnow()
+            stale.resolved_by = AuditActor.SYSTEM.value
+            stale.resolution = {
+                "action": "supersede",
+                "reason": "A later import replaced this review item.",
+            }
+            _add_audit_row(
+                session,
+                actor=AuditActor.SYSTEM.value,
+                actor_detail="import",
+                entity_type=EntityType.REVIEW_ITEM.value,
+                entity_id=stale.id,
+                reason="A later import replaced this review item.",
+                import_id=import_row.id,
+                new_value={"status": stale.status},
+            )
+
+    for property_row in session.scalars(select(PropertyRow).where(PropertyRow.trusted.is_(True))).all():
+        if not _canonical_ready_for_trust(property_row):
+            property_row.trusted = False
+
     open_review_count = 0
     for draft, record_id, cluster_id, property_id in review_drafts:
         session.add(
@@ -724,7 +757,12 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
         _write_audit(session, draft, import_row.id, entity_ids)
 
     before_issues = list(coerced.issues) + list(validated.issues)
-    after_issues = [issue for record in merged.records for issue in record.issues]
+    after_issues = [
+        issue
+        for record in merged.records
+        for issue in record.issues
+        if issue.error_type != ErrorType.COERCION
+    ]
     counts_before = _count_issues(before_issues)
     counts_after = _count_issues(after_issues)
     quality = _quality_for(merged.records, counts_before, counts_after)
@@ -792,9 +830,24 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
     )
 
 
-def _import_summary(row: ImportRow) -> ImportSummary:
+def _open_review_counts(session: Session, import_ids: list[UUID]) -> dict[UUID, int]:
+    if not import_ids:
+        return {}
+    rows = session.execute(
+        select(ReviewItemRow.import_id, func.count())
+        .where(
+            ReviewItemRow.import_id.in_(import_ids),
+            ReviewItemRow.status == ReviewItemStatus.OPEN.value,
+        )
+        .group_by(ReviewItemRow.import_id)
+    ).all()
+    return {import_id: int(count) for import_id, count in rows}
+
+
+def _import_summary(row: ImportRow, review_open_count: int | None = None) -> ImportSummary:
     metrics = row.summary_metrics or {}
     quality = metrics.get("quality") or {}
+    snapshot_open = int(metrics.get("review_open_count") or 0)
     return ImportSummary(
         id=row.id,
         filename=row.filename,
@@ -803,7 +856,7 @@ def _import_summary(row: ImportRow) -> ImportSummary:
         created_at=row.created_at,
         completed_at=row.completed_at,
         rows_arrived=row.row_count_arrived,
-        review_open_count=int(metrics.get("review_open_count") or 0),
+        review_open_count=snapshot_open if review_open_count is None else review_open_count,
         quality_score=quality.get("score"),
     )
 
@@ -822,7 +875,11 @@ def list_imports(
         count_query = count_query.where(ImportRow.status == status)
     total = int(session.scalar(count_query) or 0)
     rows = session.scalars(query.order_by(ImportRow.created_at.desc()).limit(limit).offset(offset)).all()
-    return [_import_summary(row) for row in rows], PageMeta(total=total, limit=limit, offset=offset)
+    open_counts = _open_review_counts(session, [row.id for row in rows])
+    return (
+        [_import_summary(row, open_counts.get(row.id, 0)) for row in rows],
+        PageMeta(total=total, limit=limit, offset=offset),
+    )
 
 
 def get_import(session: Session, import_id: UUID) -> ImportDetail | None:
@@ -839,7 +896,8 @@ def get_import(session: Session, import_id: UUID) -> ImportDetail | None:
             )
         )
         report = report.model_copy(update={"review_open_count": int(open_count or 0)})
-    summary = _import_summary(row)
+    live_open = None if report is None else report.review_open_count
+    summary = _import_summary(row, live_open)
     return ImportDetail(
         **summary.model_dump(),
         content_sha256=row.content_sha256,
@@ -986,6 +1044,42 @@ def _open_reviews_for(
     return list(session.scalars(query.where(or_(*clauses))).all())
 
 
+def _canonical_ready_for_trust(property_row: PropertyRow) -> bool:
+    """Trusted export requires the catalog's required identity and source values."""
+    required = [spec.name for spec in FIELD_CATALOG if spec.required_value]
+    return all(not is_missing(getattr(property_row, name, None)) for name in required)
+
+
+def _ambiguous_date_unresolved(session: Session, item: ReviewItemRow) -> bool:
+    """Approve stays blocked while this item's own date is still ambiguous."""
+    if item.kind != ReviewItemKind.AMBIGUOUS_DATE.value:
+        return False
+    values: list[Any] = []
+    if item.current_value is not None:
+        values.append(item.current_value)
+    if item.record_id:
+        record = session.get(RecordRow, item.record_id)
+        if record is not None:
+            values.append(record.working_values.get(item.field or "listed_date"))
+    if not values and item.property_id:
+        property_row = session.get(PropertyRow, item.property_id)
+        if property_row is not None:
+            values.append(property_row.listed_date)
+    if not values:
+        return True
+    return all(not _is_iso_date(value) for value in values)
+
+
+def _is_iso_date(value: Any) -> bool:
+    if not isinstance(value, str):
+        return False
+    try:
+        date.fromisoformat(value)
+    except ValueError:
+        return False
+    return True
+
+
 def _refresh_trust(session: Session, item: ReviewItemRow) -> None:
     remaining = _open_reviews_for(
         session,
@@ -999,7 +1093,7 @@ def _refresh_trust(session: Session, item: ReviewItemRow) -> None:
     if item.property_id:
         property_row = session.get(PropertyRow, item.property_id)
         if property_row is not None and item.status != ReviewItemStatus.REJECTED.value:
-            property_row.trusted = True
+            property_row.trusted = _canonical_ready_for_trust(property_row)
     if item.cluster_id:
         cluster = session.get(MatchClusterRow, item.cluster_id)
         if cluster is not None:
@@ -1024,18 +1118,47 @@ def _refresh_trust(session: Session, item: ReviewItemRow) -> None:
             )
 
 
-def _working_from_record(session: Session, record: RecordRow) -> WorkingRecord:
+def _raw_values_from_working(record: RecordRow) -> dict[str, str | None]:
+    values: dict[str, str | None] = {}
+    for name in V1_FIELD_NAMES:
+        value = record.working_values.get(name)
+        values[name] = None if value is None else str(value)
+    return values
+
+
+def _identity_issues(record: RecordRow) -> list[Issue]:
+    issues: list[Issue] = []
+    for item in record.issues:
+        if item.get("error_type") == ErrorType.IDENTITY.value:
+            issues.append(Issue.model_validate(item))
+    return issues
+
+
+def _working_from_record(session: Session, record: RecordRow, pack: RulePack) -> WorkingRecord:
     raw = session.get(RawRecordRow, record.raw_record_id)
     row_number = raw.row_number if raw is not None else 1
+    recovered = CatalogCoerceStage().coerce(
+        [RawRecordDraft(row_number=row_number, raw_values=_raw_values_from_working(record))],
+        FIELD_CATALOG,
+        pack,
+    )
+    recovered_record = recovered.records[0] if recovered.records else None
+    zip_class = None
+    if record.zip_class:
+        zip_class = ZipClass(record.zip_class)
+    elif recovered_record is not None:
+        zip_class = recovered_record.zip_class
     return WorkingRecord(
         raw_row_number=row_number,
         record_key=record.record_key,
         original_values=dict(record.original_values),
         working_values=dict(record.working_values),
         extra_columns=dict(record.extra_columns),
-        issues=[],
+        issues=_identity_issues(record),
         disposition=Disposition(record.disposition),
         source_normalized=record.source_normalized,
+        zip_class=zip_class,
+        date_outcomes={} if recovered_record is None else dict(recovered_record.date_outcomes),
     )
 
 
@@ -1055,6 +1178,8 @@ def apply_review_action(
         raise ValueError("Review item is already resolved.")
 
     pack, _pack_row = ensure_rule_pack(session)
+    if action == "approve" and _ambiguous_date_unresolved(session, item):
+        raise ValueError("Edit the ambiguous date to a single calendar date before approving.")
     now = utcnow()
     item.resolved_at = now
     item.resolved_by = actor
@@ -1161,7 +1286,7 @@ def _apply_edit(
     import_records = list(
         session.scalars(select(RecordRow).where(RecordRow.import_id == item.import_id)).all()
     )
-    working_records = [_working_from_record(session, record) for record in import_records]
+    working_records = [_working_from_record(session, record, pack) for record in import_records]
     by_key = {record.record_key: record for record in working_records}
 
     for record in records:
@@ -1196,16 +1321,38 @@ def _apply_edit(
                 by_key[record.record_key].working_values = dict(updated.working_values)
                 by_key[record.record_key].source_normalized = updated.source_normalized
                 by_key[record.record_key].zip_class = updated.zip_class
+                by_key[record.record_key].date_outcomes = dict(updated.date_outcomes)
 
     validated = RuleValidateStage().validate(list(by_key.values()), FIELD_CATALOG, pack)
     validated_by_key = {record.record_key: record for record in validated.records}
+    open_items = list(
+        session.scalars(
+            select(ReviewItemRow).where(
+                ReviewItemRow.import_id == item.import_id,
+                ReviewItemRow.status == ReviewItemStatus.OPEN.value,
+            )
+        ).all()
+    )
+    open_record_ids = {row.record_id for row in open_items if row.record_id is not None}
+    open_cluster_ids = {row.cluster_id for row in open_items if row.cluster_id is not None}
+    open_property_ids = {row.property_id for row in open_items if row.property_id is not None}
     for record in import_records:
         working = validated_by_key.get(record.record_key)
         if working is None:
             continue
         record.working_values = dict(working.working_values)
         record.issues = _issue_dicts(working)
-        if record.disposition != Disposition.MERGED_LOSER.value:
+        record.zip_class = working.zip_class.value if working.zip_class else record.zip_class
+        if record.disposition in {Disposition.MERGED_LOSER.value, Disposition.REJECTED.value}:
+            continue
+        still_open = (
+            record.id in open_record_ids
+            or (record.cluster_id is not None and record.cluster_id in open_cluster_ids)
+            or (record.property_id is not None and record.property_id in open_property_ids)
+        )
+        if still_open:
+            record.disposition = Disposition.PENDING_REVIEW.value
+        else:
             record.disposition = working.disposition.value
 
     if item.property_id:
@@ -1242,7 +1389,7 @@ def _approve_weak_match(session: Session, item: ReviewItemRow, pack: RulePack) -
     right = session.get(RecordRow, UUID(str(right_id)))
     if left is None or right is None:
         return
-    members = [_working_from_record(session, left), _working_from_record(session, right)]
+    members = [_working_from_record(session, left, pack), _working_from_record(session, right, pack)]
     cluster_key = f"review:{left.record_key}:{right.record_key}"
     decision = FieldAwareMergePolicy().merge_cluster(
         MatchClusterDraft(

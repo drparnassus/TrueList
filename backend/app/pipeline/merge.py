@@ -11,6 +11,7 @@ from collections.abc import Sequence
 from typing import Any
 
 from app.contracts.enums import (
+    DateParseOutcome,
     Disposition,
     EntityType,
     ErrorType,
@@ -29,10 +30,16 @@ from app.contracts.types import (
     ReviewItemDraft,
     WorkingRecord,
 )
+from app.pipeline.address import normalize_address
 from app.pipeline.audit import audit_event
 from app.pipeline.coerce import is_missing
 
 _UNUSABLE_ERRORS = {ErrorType.MISSING, ErrorType.INVALID}
+_UNUSABLE_DATES = {
+    DateParseOutcome.AMBIGUOUS,
+    DateParseOutcome.IMPOSSIBLE,
+    DateParseOutcome.UNPARSABLE,
+}
 
 
 def _values_agree(left: Any, right: Any) -> bool:
@@ -47,10 +54,19 @@ def _field_unusable(record: WorkingRecord, field: str) -> bool:
     value = record.working_values.get(field)
     if is_missing(value):
         return True
+    if record.date_outcomes.get(field) in _UNUSABLE_DATES:
+        return True
     for issue in record.issues:
         if issue.field == field and issue.error_type in _UNUSABLE_ERRORS:
             return True
     return False
+
+
+def _comparison_value(field: str, value: Any, rule_pack: RulePack) -> Any:
+    """Compare identity addresses with the same key matching already uses."""
+    if field == "address" and isinstance(value, str):
+        return normalize_address(value, rule_pack.matcher.street_suffix_aliases) or value
+    return _freeze(value)
 
 
 def _source_label(record: WorkingRecord) -> str | None:
@@ -186,6 +202,13 @@ class FieldAwareMergePolicy:
             value = member.working_values.get(spec.name)
             source = _source_label(member)
             unusable = _field_unusable(member, spec.name)
+            discard_reason = None
+            if unusable:
+                discard_reason = (
+                    "ambiguous or invalid date"
+                    if member.date_outcomes.get(spec.name) in _UNUSABLE_DATES
+                    else "missing or invalid"
+                )
             candidates.append(
                 FieldCandidate(
                     field=spec.name,
@@ -193,7 +216,7 @@ class FieldAwareMergePolicy:
                     source=source,
                     value=value,
                     discarded=unusable,
-                    discard_reason="missing or invalid" if unusable else None,
+                    discard_reason=discard_reason,
                 )
             )
             if not unusable:
@@ -208,7 +231,7 @@ class FieldAwareMergePolicy:
             and len(usable) >= 3
         ):
             usable, candidates, discard_audits = self._discard_consensus_outliers(
-                spec.name, usable, candidates, cluster_key
+                spec.name, usable, candidates, cluster_key, rule_pack
             )
             audits.extend(discard_audits)
 
@@ -217,10 +240,12 @@ class FieldAwareMergePolicy:
 
         distinct: list[Any] = []
         for _member, value in usable:
-            if not any(_values_agree(value, seen) for seen in distinct):
-                distinct.append(value)
+            compared = _comparison_value(spec.name, value, rule_pack)
+            if not any(_values_agree(compared, seen) for seen in distinct):
+                distinct.append(compared)
 
         if len(distinct) > 1:
+            winner_member, winner_value = self._pick_winner(usable, precedence, unknown_last)
             if consensus_required and rule_pack.merge.review_on_valid_disagreement:
                 conflict = [
                     {
@@ -230,8 +255,18 @@ class FieldAwareMergePolicy:
                     }
                     for member, value in usable
                 ]
-                return (None, None), candidates, audits, conflict
-            winner_member, winner_value = self._pick_winner(usable, precedence, unknown_last)
+                audits.append(
+                    audit_event(
+                        actor_detail="merge",
+                        entity_type=EntityType.CLUSTER,
+                        entity_key=cluster_key,
+                        field=spec.name,
+                        old_value=[value for _member, value in usable],
+                        new_value=winner_value,
+                        reason="Proposed canonical value chosen by source precedence pending review.",
+                    )
+                )
+                return (winner_value, winner_member.record_key), candidates, audits, conflict
             audits.append(
                 audit_event(
                     actor_detail="merge",
@@ -266,20 +301,23 @@ class FieldAwareMergePolicy:
         usable: list[tuple[WorkingRecord, Any]],
         candidates: list[FieldCandidate],
         cluster_key: str,
+        rule_pack: RulePack,
     ) -> tuple[list[tuple[WorkingRecord, Any]], list[FieldCandidate], list[AuditEventDraft]]:
-        counts = Counter(_freeze(value) for _member, value in usable)
+        counts = Counter(_comparison_value(field, value, rule_pack) for _member, value in usable)
         top_value, top_count = counts.most_common(1)[0]
         if top_count <= len(usable) / 2:
             return usable, candidates, []
 
         consensus_value = next(
-            value for _member, value in usable if _freeze(value) == top_value
+            value
+            for _member, value in usable
+            if _comparison_value(field, value, rule_pack) == top_value
         )
         kept: list[tuple[WorkingRecord, Any]] = []
         audits: list[AuditEventDraft] = []
         discarded_keys: set[str] = set()
         for member, value in usable:
-            if _freeze(value) == top_value:
+            if _comparison_value(field, value, rule_pack) == top_value:
                 kept.append((member, value))
                 continue
             discarded_keys.add(member.record_key)

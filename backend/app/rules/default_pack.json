@@ -172,7 +172,7 @@
       "id": "zip_truncated",
       "fields": ["zip"],
       "severity": "warning",
-      "action": "flag",
+      "action": "review",
       "error_type": "suspicious",
       "parameters": {"check": "zip_truncated"},
       "description": "A ZIP shorter than 5 digits is a truncated identifier."

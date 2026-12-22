@@ -10,7 +10,9 @@ import {
   locationLine,
 } from '../format'
 import type { PropertyDetail, PropertySummary } from '../types'
-import { Badge, Banner, Button, EmptyState, Field, PageHeader, Panel, inputClass } from '../ui'
+import { Badge, Banner, Button, EmptyState, Field, PageHeader, Pager, Panel, inputClass } from '../ui'
+
+const PAGE_SIZE = 50
 
 const DETAIL_FIELDS = [
   'address',
@@ -53,20 +55,22 @@ function PropertyListScreen({ onOpen }: { onOpen: (id: string) => void }) {
   const [trusted, setTrusted] = useState('')
   const [items, setItems] = useState<PropertySummary[]>([])
   const [total, setTotal] = useState(0)
+  const [offset, setOffset] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  async function load(search = q, trustedFilter = trusted) {
+  async function load(search = q, trustedFilter = trusted, nextOffset = offset) {
     setLoading(true)
     try {
       const response = await listProperties({
         q: search || undefined,
         trusted: trustedFilter === '' ? undefined : trustedFilter === 'true',
-        limit: 50,
-        offset: 0,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
       })
       setItems(response.items)
       setTotal(response.page.total)
+      setOffset(nextOffset)
       setError(null)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load properties.')
@@ -83,7 +87,7 @@ function PropertyListScreen({ onOpen }: { onOpen: (id: string) => void }) {
 
   function onSubmit(event: FormEvent) {
     event.preventDefault()
-    void load()
+    void load(q, trusted, 0)
   }
 
   return (
@@ -142,6 +146,14 @@ function PropertyListScreen({ onOpen }: { onOpen: (id: string) => void }) {
               </li>
             ))}
           </ul>
+          <Pager
+            total={total}
+            limit={PAGE_SIZE}
+            offset={offset}
+            onOffset={(nextOffset) => {
+              void load(q, trusted, nextOffset)
+            }}
+          />
         </Panel>
       ) : null}
     </div>

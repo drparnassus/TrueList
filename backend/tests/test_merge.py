@@ -66,9 +66,27 @@ def test_two_valid_disagreements_open_one_cluster_review() -> None:
     assert len(decision.review_item_drafts) == 1
     assert decision.review_item_drafts[0].kind == ReviewItemKind.FIELD_CONFLICT
     assert "list_price" in decision.review_item_drafts[0].payload["fields"]
+    assert decision.canonical_values["list_price"] == 265000.0
     assert all(
         record.disposition == Disposition.PENDING_REVIEW for record in merged.records
     )
+
+
+def test_suffix_and_case_address_variants_agree_after_normalize() -> None:
+    matched, merged, _pack = _run_match_merge(
+        raw_record(1, address="42 Pine St.", source="County Records"),
+        raw_record(2, address="42 pine street", source="Partner Feed"),
+    )
+    decision = next(
+        item for item in merged.decisions if item.cluster_key == matched.clusters[0].cluster_key
+    )
+    assert decision.canonical_values["address"] == "42 Pine St."
+    assert "address" not in {
+        field
+        for draft in decision.review_item_drafts
+        for field in (draft.payload.get("fields") or {})
+    }
+    assert decision.disposition == Disposition.TRUSTED
 
 
 def test_missing_or_invalid_values_fall_through_to_the_next_source() -> None:

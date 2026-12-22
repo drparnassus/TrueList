@@ -25,10 +25,14 @@ import {
   EmptyState,
   Field,
   PageHeader,
+  Pager,
   Panel,
   inputClass,
 } from '../ui'
+
 import { StatusBadge } from './ImportScreen'
+
+const PAGE_SIZE = 50
 
 const KINDS: Array<ReviewItemKind | ''> = [
   '',
@@ -51,27 +55,58 @@ export function ReviewScreen({
   const [status, setStatus] = useState('open')
   const [kind, setKind] = useState('')
   const [items, setItems] = useState<ReviewItemSummary[]>([])
+  const [selectedItem, setSelectedItem] = useState<ReviewItemSummary | null>(null)
   const [total, setTotal] = useState(0)
+  const [offset, setOffset] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
 
-  async function load() {
+  async function findSelected(id: string): Promise<ReviewItemSummary | null> {
+    let nextOffset = 0
+    while (true) {
+      const response = await listReviewItems({
+        status: status || undefined,
+        kind: kind || undefined,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
+      })
+      const match = response.items.find((item) => item.id === id)
+      if (match) {
+        return match
+      }
+      nextOffset += PAGE_SIZE
+      if (nextOffset >= response.page.total) {
+        return null
+      }
+    }
+  }
+
+  async function load(nextOffset = offset) {
     setLoading(true)
     try {
       const response = await listReviewItems({
         status: status || undefined,
         kind: kind || undefined,
-        limit: 50,
-        offset: 0,
+        limit: PAGE_SIZE,
+        offset: nextOffset,
       })
       setItems(response.items)
       setTotal(response.page.total)
       setError(null)
-      if (selectedId && !response.items.some((item) => item.id === selectedId) && response.items[0]) {
+      const pageMatch = selectedId ? response.items.find((item) => item.id === selectedId) ?? null : null
+      if (pageMatch) {
+        setSelectedItem(pageMatch)
+      } else if (selectedId) {
+        const found = await findSelected(selectedId)
+        setSelectedItem(found)
+        if (!found && response.items[0]) {
+          onSelect(response.items[0].id)
+        }
+      } else if (response.items[0]) {
         onSelect(response.items[0].id)
-      }
-      if (!selectedId && response.items[0]) {
-        onSelect(response.items[0].id)
+        setSelectedItem(response.items[0])
+      } else {
+        setSelectedItem(null)
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not load the review queue.')
@@ -81,12 +116,35 @@ export function ReviewScreen({
   }
 
   useEffect(() => {
-    void load()
+    setOffset(0)
+    void load(0)
     // Reload when filters change. Selection is handled after the list returns.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, kind])
 
-  const selected = items.find((item) => item.id === selectedId) ?? null
+  useEffect(() => {
+    if (!selectedId) {
+      return
+    }
+    const pageMatch = items.find((item) => item.id === selectedId)
+    if (pageMatch) {
+      setSelectedItem(pageMatch)
+      return
+    }
+    let cancelled = false
+    void findSelected(selectedId).then((found) => {
+      if (!cancelled) {
+        setSelectedItem(found)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+    // Look up a selected item even when it is not on the current page.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items, selectedId, status, kind])
+
+  const selected = selectedItem && selectedItem.id === selectedId ? selectedItem : items.find((item) => item.id === selectedId) ?? null
 
   return (
     <div className="space-y-5">
@@ -147,6 +205,15 @@ export function ReviewScreen({
                 </li>
               ))}
             </ul>
+            <Pager
+              total={total}
+              limit={PAGE_SIZE}
+              offset={offset}
+              onOffset={(nextOffset) => {
+                setOffset(nextOffset)
+                void load(nextOffset)
+              }}
+            />
           </Panel>
           {selected ? (
             <ReviewDetail

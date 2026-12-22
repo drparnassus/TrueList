@@ -40,8 +40,14 @@ def test_missing_zip_is_missing_not_invalid() -> None:
 def test_truncated_zip_is_suspicious_wrong_length_is_invalid() -> None:
     _, truncated = coerce_and_validate(raw_record(zip="600"))
     _, wrong = coerce_and_validate(raw_record(zip="600001"))
-    assert ErrorType.SUSPICIOUS in _issue_types(truncated.records[0], "zip")
-    assert ErrorType.INVALID not in _issue_types(truncated.records[0], "zip")
+    truncated_record = truncated.records[0]
+    assert ErrorType.SUSPICIOUS in _issue_types(truncated_record, "zip")
+    assert ErrorType.INVALID not in _issue_types(truncated_record, "zip")
+    assert truncated_record.disposition == Disposition.PENDING_REVIEW
+    assert any(
+        item.kind == "suspicious_value" and item.field == "zip"
+        for item in truncated.review_item_drafts
+    )
     assert ErrorType.INVALID in _issue_types(wrong.records[0], "zip")
 
 
