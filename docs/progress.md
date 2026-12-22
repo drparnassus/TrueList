@@ -8,7 +8,7 @@ Build agents read this file before starting a slice and append one Log entry whe
 - Next agent: docs and submission, with human edit
 - Blockers: none
 - Frontend: public Function URL loads without AWS credentials. Import report is visible in the browser. Earlier live core-flow checks still apply.
-- Deploy: private GitHub repo `main` at `fe6149f`. Administrator set Function URL auth to `NONE`. Unsigned public API checks returned 200. Local deploy script now reads and preserves the existing Function URL auth and resource policy. That script change is uncommitted. `origin/main` still contains the old script that would reset auth to `AWS_IAM` and remove the public invoke grant. Deploy-user IAM restrictions were left unchanged. Database was not reset.
+- Deploy: private GitHub repo `main` at `f5fdf70`. GitHub Actions run `51157560758` succeeded. Function URL auth remains `NONE` after deploy. Unsigned public API checks returned 200. Deploy now preserves the existing Function URL auth and resource policy. Deploy-user IAM restrictions were left unchanged. Database was not reset.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
@@ -570,5 +570,32 @@ AgentR reviews do not change Current state or Next agent.
   - Auth type is `NONE`. Callers do not need to sign requests.
   - Deploy updates function code and runtime configuration only. It reads the existing Function URL and does not change auth type or the resource policy.
   - Keep the existing `truelist-deploy` IAM restrictions. Do not grant that user Function URL auth or permission-policy changes.
+  - Do not change the database unless the user asks.
+  - Do not read `.env` or Lambda environment values.
+
+### 2026-12-22 — Push preserve-auth deploy and recheck public URL
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `scripts/deploy-lambda.sh`
+  - `docs/progress.md`
+- Commands run:
+  - `git add -- scripts/deploy-lambda.sh docs/progress.md`
+  - `git commit`
+  - `git push origin HEAD:main`
+  - `gh run watch 51157560758 --repo drparnassus/TrueList --exit-status`
+  - Unsigned public checks for `/health`, `/`, `/api/rules`, `/api/imports`, `/api/review-items`, `/api/properties`, and `/api/exports/properties.csv`
+- Tests: GitHub Actions pytest: 76 passed, 1 skipped. Deploy log reported `Auth type: NONE` and unsigned `GET /health` returned `{"status":"ok"}`. After deploy, Function URL auth remained `NONE` and unsigned public API checks returned 200.
+- Open issues:
+  - The GitHub repo is still private.
+  - `.env.example` still has a local uncommitted comment update and was left out of this commit.
+  - This post-deploy progress entry is local until the user asks to commit it.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - Auth type is `NONE`. Callers do not need to sign requests.
+  - Actions run: `https://github.com/drparnassus/TrueList/actions/runs/51157560758`
+  - Deploy updates function code and runtime configuration only. It reads the existing Function URL and does not change auth type or the resource policy.
+  - Keep the existing `truelist-deploy` IAM restrictions.
   - Do not change the database unless the user asks.
   - Do not read `.env` or Lambda environment values.
