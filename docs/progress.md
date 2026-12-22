@@ -8,6 +8,7 @@ Build agents read this file before starting a slice and append one Log entry whe
 - Next agent: Agent 4, API and persistence
 - Blockers: none
 - Frontend: Agent 5 is one pass after Agent 4, against the real API. Do not start Agent 5a or a mocked shell. Earlier log notes that mention Agent 5a are superseded.
+- Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
 

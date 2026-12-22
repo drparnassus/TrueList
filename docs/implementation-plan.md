@@ -130,7 +130,7 @@ Prefer SVG icons over emoji icons in the UI.
 - Does not: change product behavior to make deploy easier
 - Done when: `main` can run tests, build the SPA, package FastAPI plus static files, and document the live URL check
 
-The human creates Neon and AWS credentials. The agent must not ask for secret values in chat.
+Any agent may ask the user to set up missing services or access. The agent asks for setup, not secret values. After the user confirms, the agent records the request and confirmation in [progress.md](progress.md). Agent 4 may request Neon and a local `DATABASE_URL`. Agent 6 may request Neon, AWS, a GitHub remote, and Actions secrets. Agent 7 may request a working live URL if deploy is not ready.
 
 ## Agent 7: Integration
 

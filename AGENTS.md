@@ -48,6 +48,14 @@ AgentR runs only when asked. It reviews the implementation for redundant logic, 
 - The exception is [docs/progress.md](docs/progress.md): a build agent appends one Log entry when the slice is done and updates Current state. AgentR appends one Review agents entry and does not change Current state. Do not rewrite earlier entries.
 - Do not commit unless the user explicitly asks.
 
+## Access and services
+
+- If the slice needs a service, account, credential, or local tool that is not ready, ask the user to set it up.
+- Ask for access, not secret values. Do not ask the user to paste connection strings, passwords, tokens, or keys into chat.
+- Tell the user exactly what to create and where to put it, for example `.env` or GitHub Actions secrets.
+- After the user confirms setup, continue the slice. Record the request and the confirmation in [docs/progress.md](docs/progress.md). Do not record secret values.
+- If the user has not provided the needed access, mark the slice blocked and stop. Do not invent credentials or skip required persistence or deploy checks.
+
 ## Done means
 
 - Tests for the slice pass.
