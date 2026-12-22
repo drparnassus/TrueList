@@ -4,10 +4,10 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Agent 4, API and persistence
-- Next agent: Agent 5, frontend, and Agent 6, CI and deploy
+- Last completed agent: Agent 5, frontend
+- Next agent: Agent 6, CI and deploy
 - Blockers: none
-- Frontend: Agent 5 is one pass after Agent 4, against the real API. Do not start Agent 5a or a mocked shell. Earlier log notes that mention Agent 5a are superseded.
+- Frontend: Agent 5 shipped the real-API screens. Agent 7 still owns end-to-end integration. Earlier log notes that mention Agent 5a are superseded.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
@@ -289,3 +289,41 @@ AgentR reviews do not change Current state or Next agent.
   - Review approve, reject, and edit persist. Trusted export is `GET /api/exports/properties.csv`.
   - A later import does not overwrite a reviewer-edited canonical row; it opens an `import_conflict` review item.
   - Agent 5 should use this real API. Agent 6 still owns CI, Lambda, and deploy. Do not reopen `backend/app/contracts/`.
+
+### 2026-12-22 — Agent 5 — frontend
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `frontend/public/favicon.svg`
+  - `frontend/src/App.tsx`
+  - `frontend/src/api.ts`
+  - `frontend/src/types.ts`
+  - `frontend/src/format.ts`
+  - `frontend/src/icons.tsx`
+  - `frontend/src/ui.tsx`
+  - `frontend/src/ClusterView.tsx`
+  - `frontend/src/index.css`
+  - `frontend/src/screens/ImportScreen.tsx`
+  - `frontend/src/screens/ReviewScreen.tsx`
+  - `frontend/src/screens/PropertiesScreen.tsx`
+  - `frontend/src/screens/HistoryScreen.tsx`
+  - `docs/progress.md`
+- Commands run:
+  - `npm run build` in `frontend/`
+  - `npm run lint` in `frontend/`
+  - `bash scripts/run-backend.sh`
+  - `bash scripts/run-frontend.sh`
+  - `python -m pytest -q`
+  - Browser pass: import, report, review edit/approve, property history, export, refresh, phone width
+- Tests: 63 passed. Frontend `tsc -b && vite build` succeeded. Oxlint reported only set-state-in-effect warnings.
+- Open issues:
+  - Frozen routes have no `GET /api/review-items/{id}`. The queue uses list summaries, then `GET /api/clusters/{id}` and `GET /api/properties/{id}` when those ids are present. Action responses still return `ReviewItemDetail`.
+  - `GET /api/imports` summary `review_open_count` stays at the import-time snapshot. `GET /api/imports/{id}` refreshes the live open count on the report.
+  - After a field-conflict approve, one canonical property can remain trusted with a blank address and list price. That is backend merge/review behavior, not a frontend transform.
+  - FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+- Notes for the next agent:
+  - Run the SPA with `bash scripts/run-frontend.sh`. Vite proxies `/api` and `/health` to `http://127.0.0.1:8000`. Hash routes are `#/`, `#/review`, `#/properties`, and `#/history`.
+  - The UI calls the frozen product routes only. Cleaning stays in the pipeline and rule pack.
+  - Estimate fields are labeled as estimates on property detail and review edit forms.
+  - Agent 6 owns CI, Lambda packaging, and deploy. Agent 7 owns end-to-end integration, including a seed-file import through the product. Do not reopen `backend/app/contracts/`.
