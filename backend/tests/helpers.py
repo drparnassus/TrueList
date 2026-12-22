@@ -1,6 +1,9 @@
-"""Generated fixtures for pipeline tests. Values are synthetic, not seed rows."""
+"""Generated fixtures for pipeline and API tests. Values are synthetic, not seed rows."""
 
 from __future__ import annotations
+
+import csv
+import io
 
 from app.contracts.field_catalog import FIELD_CATALOG, V1_FIELD_NAMES
 from app.contracts.types import RawRecordDraft
@@ -39,6 +42,21 @@ def raw_values(**overrides: str | None) -> dict[str, str | None]:
 
 def raw_record(row_number: int = 1, **overrides: str | None) -> RawRecordDraft:
     return RawRecordDraft(row_number=row_number, raw_values=raw_values(**overrides))
+
+
+def clean_row(**overrides: str) -> dict[str, str]:
+    values = raw_values(**overrides)
+    return {name: "" if values[name] is None else str(values[name]) for name in V1_FIELD_NAMES}
+
+
+def csv_bytes(rows: list[dict[str, str]], headers: list[str] | None = None) -> bytes:
+    fieldnames = headers or list(V1_FIELD_NAMES)
+    buffer = io.StringIO()
+    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
+    writer.writeheader()
+    for row in rows:
+        writer.writerow(row)
+    return buffer.getvalue().encode("utf-8")
 
 
 def coerce_records(*records: RawRecordDraft, pack=None):

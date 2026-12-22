@@ -30,20 +30,13 @@ from app.contracts.types import (
     WorkingRecord,
 )
 from app.pipeline.audit import audit_event
+from app.pipeline.coerce import is_missing
 
 _UNUSABLE_ERRORS = {ErrorType.MISSING, ErrorType.INVALID}
 
 
-def _is_missing(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
-
-
 def _values_agree(left: Any, right: Any) -> bool:
-    if _is_missing(left) and _is_missing(right):
+    if is_missing(left) and is_missing(right):
         return True
     if isinstance(left, (int, float)) and isinstance(right, (int, float)):
         return float(left) == float(right)
@@ -52,7 +45,7 @@ def _values_agree(left: Any, right: Any) -> bool:
 
 def _field_unusable(record: WorkingRecord, field: str) -> bool:
     value = record.working_values.get(field)
-    if _is_missing(value):
+    if is_missing(value):
         return True
     for issue in record.issues:
         if issue.field == field and issue.error_type in _UNUSABLE_ERRORS:
@@ -64,7 +57,7 @@ def _source_label(record: WorkingRecord) -> str | None:
     if record.source_normalized:
         return record.source_normalized
     source = record.working_values.get("source")
-    if _is_missing(source):
+    if is_missing(source):
         return None
     return str(source)
 

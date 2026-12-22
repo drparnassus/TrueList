@@ -9,7 +9,6 @@ from datetime import date
 from typing import Any
 
 from app.contracts.enums import (
-    AuditActor,
     DateParseOutcome,
     Disposition,
     EntityType,
@@ -28,16 +27,10 @@ from app.contracts.types import (
     ValidateResult,
     WorkingRecord,
 )
+from app.pipeline.audit import audit_event
+from app.pipeline.coerce import is_missing
 
 _NUMERIC_TYPES = {FieldType.INTEGER, FieldType.DECIMAL, FieldType.MONEY, FieldType.AREA}
-
-
-def _is_missing(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
 
 
 def _as_number(value: Any) -> float | None:
@@ -93,7 +86,7 @@ def _issue_for(
 
 def _parsed_ok(spec: FieldSpec, record: WorkingRecord) -> bool:
     value = record.working_values.get(spec.name)
-    if _is_missing(value):
+    if is_missing(value):
         return False
     if spec.field_type in _NUMERIC_TYPES:
         return _as_number(value) is not None
@@ -215,15 +208,15 @@ class RuleValidateStage:
     ) -> Issue | None:
         value = record.working_values.get(spec.name)
         original = record.original_values.get(spec.name)
-        present = not _is_missing(original) or not _is_missing(value)
+        present = not is_missing(original) or not is_missing(value)
 
         if check == "required":
-            if _is_missing(value):
+            if is_missing(value):
                 return _issue_for(rule, spec.name, f"{spec.name} is required and missing.", record)
             return None
 
         if check == "missing_important":
-            if _is_missing(value) and _is_missing(original):
+            if is_missing(value) and is_missing(original):
                 return _issue_for(
                     rule, spec.name, f"{spec.name} is important and missing.", record
                 )
@@ -361,7 +354,7 @@ class RuleValidateStage:
             state = record.working_values.get("state")
             zip_code = record.working_values.get("zip")
             city = record.working_values.get("city")
-            if _is_missing(state) or _is_missing(zip_code) or _is_missing(city):
+            if is_missing(state) or is_missing(zip_code) or is_missing(city):
                 continue
             if record.zip_class not in {ZipClass.FIVE_DIGIT, ZipClass.ZIP_PLUS_4, None}:
                 continue
@@ -374,7 +367,7 @@ class RuleValidateStage:
             spellings = [
                 str(member.working_values.get("city"))
                 for member in members
-                if not _is_missing(member.working_values.get("city"))
+                if not is_missing(member.working_values.get("city"))
             ]
             if len(set(spellings)) <= 1:
                 continue
@@ -387,8 +380,7 @@ class RuleValidateStage:
                     old = current
                     member.working_values["city"] = top_spelling
                     audits.append(
-                        AuditEventDraft(
-                            actor=AuditActor.PIPELINE,
+                        audit_event(
                             actor_detail="validate",
                             entity_type=EntityType.RECORD,
                             entity_key=member.record_key,
@@ -490,7 +482,7 @@ class RuleValidateStage:
             groups: dict[tuple[Any, ...], list[tuple[WorkingRecord, float]]] = defaultdict(list)
             for record, value in import_points:
                 key = tuple(record.working_values.get(name) for name in peer_fields)
-                if any(_is_missing(part) for part in key):
+                if any(is_missing(part) for part in key):
                     continue
                 groups[key].append((record, value))
             for members in groups.values():
@@ -568,7 +560,7 @@ class RuleValidateStage:
             ratio = price / sqft
             import_points.append((record, ratio))
             key = tuple(record.working_values.get(name) for name in peer_fields)
-            if any(_is_missing(part) for part in key):
+            if any(is_missing(part) for part in key):
                 continue
             groups[key].append((record, ratio))
 

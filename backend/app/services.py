@@ -67,39 +67,23 @@ from app.contracts.types import (
     MatchClusterDraft,
     ProblemTypeCounts,
     QualityCounts,
+    Issue,
     RawRecordDraft,
     ReviewItemDraft,
     SourceQuality,
     WorkingRecord,
 )
 from app.pipeline.address import normalize_address
-from app.pipeline.clusters import cluster_status_for, persistable_match_result
-from app.pipeline.coerce import CatalogCoerceStage
+from app.pipeline.clusters import cluster_status_for
+from app.pipeline.coerce import CatalogCoerceStage, is_missing
 from app.pipeline.match import AddressMatcherV1, AddressMatchStage
 from app.pipeline.merge import ClusterMergeStage, FieldAwareMergePolicy
 from app.pipeline.stage import CsvImportStage
 from app.pipeline.validate import RuleValidateStage
 from app.rules.loader import load_default_rule_pack
 
-_PROPERTY_COLUMNS = (
-    "address",
-    "city",
-    "state",
-    "zip",
-    "property_type",
-    "beds",
-    "baths",
-    "sqft",
-    "year_built",
-    "lot_sqft",
-    "list_price",
-    "arv_estimate",
-    "repair_estimate",
-    "rent_estimate_monthly",
-    "days_listed",
-    "status",
-    "source",
-    "listed_date",
+_PROPERTY_COLUMNS = tuple(
+    name for name in V1_FIELD_NAMES if name not in {"id", "record_id"}
 )
 _UNUSABLE = {ErrorType.MISSING, ErrorType.INVALID}
 
@@ -149,17 +133,9 @@ def _as_text(value: Any) -> str | None:
     return text or None
 
 
-def _is_missing(value: Any) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
-
-
-def ensure_rule_pack(session: Session, pack: RulePack | None = None) -> tuple[RulePack, RulePackRow]:
+def ensure_rule_pack(session: Session) -> tuple[RulePack, RulePackRow]:
     """Load the default pack and persist it as the active stored pack."""
-    rule_pack = pack or load_default_rule_pack()
+    rule_pack = load_default_rule_pack()
     row = session.scalar(
         select(RulePackRow).where(
             RulePackRow.pack_key == rule_pack.id,
@@ -201,7 +177,7 @@ def _issue_dicts(record: WorkingRecord) -> list[dict[str, Any]]:
     return [issue.model_dump(mode="json") for issue in record.issues]
 
 
-def _count_issues(issues: list[Any]) -> ProblemTypeCounts:
+def _count_issues(issues: list[Issue]) -> ProblemTypeCounts:
     counts = ProblemTypeCounts()
     mapping = {
         ErrorType.SCHEMA: "schema_errors",
@@ -212,14 +188,13 @@ def _count_issues(issues: list[Any]) -> ProblemTypeCounts:
         ErrorType.IDENTITY: "identity",
     }
     for issue in issues:
-        error_type = issue.error_type if hasattr(issue, "error_type") else ErrorType(issue["error_type"])
-        field_name = mapping[error_type]
+        field_name = mapping[issue.error_type]
         setattr(counts, field_name, getattr(counts, field_name) + 1)
     return counts
 
 
 def _field_ok(record: WorkingRecord, field: str) -> bool:
-    if _is_missing(record.working_values.get(field)):
+    if is_missing(record.working_values.get(field)):
         return False
     for issue in record.issues:
         if issue.field == field and issue.error_type in _UNUSABLE:
@@ -270,6 +245,36 @@ def _quality_by_source(
     return results
 
 
+def _add_audit_row(
+    session: Session,
+    *,
+    actor: str,
+    actor_detail: str,
+    entity_type: str,
+    entity_id: UUID,
+    reason: str,
+    import_id: UUID,
+    field: str | None = None,
+    old_value: Any = None,
+    new_value: Any = None,
+    rule_id: str | None = None,
+) -> None:
+    session.add(
+        AuditEventRow(
+            actor=actor,
+            actor_detail=actor_detail,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            field=field,
+            old_value=_jsonable(old_value),
+            new_value=_jsonable(new_value),
+            reason=reason,
+            rule_id=rule_id,
+            import_id=import_id,
+        )
+    )
+
+
 def _write_audit(
     session: Session,
     draft: AuditEventDraft,
@@ -279,19 +284,18 @@ def _write_audit(
     entity_id = entity_ids.get((draft.entity_type.value, draft.entity_key))
     if entity_id is None:
         entity_id = import_id
-    session.add(
-        AuditEventRow(
-            actor=draft.actor.value,
-            actor_detail=draft.actor_detail,
-            entity_type=draft.entity_type.value,
-            entity_id=entity_id,
-            field=draft.field,
-            old_value=_jsonable(draft.old_value),
-            new_value=_jsonable(draft.new_value),
-            reason=draft.reason,
-            rule_id=draft.rule_id,
-            import_id=import_id,
-        )
+    _add_audit_row(
+        session,
+        actor=draft.actor.value,
+        actor_detail=draft.actor_detail,
+        entity_type=draft.entity_type.value,
+        entity_id=entity_id,
+        field=draft.field,
+        old_value=draft.old_value,
+        new_value=draft.new_value,
+        reason=draft.reason,
+        rule_id=draft.rule_id,
+        import_id=import_id,
     )
 
 
@@ -307,18 +311,17 @@ def _reviewer_audit(
     old_value: Any = None,
     new_value: Any = None,
 ) -> None:
-    session.add(
-        AuditEventRow(
-            actor=AuditActor.REVIEWER.value,
-            actor_detail=actor_detail,
-            entity_type=entity_type.value,
-            entity_id=entity_id,
-            field=field,
-            old_value=_jsonable(old_value),
-            new_value=_jsonable(new_value),
-            reason=reason,
-            import_id=import_id,
-        )
+    _add_audit_row(
+        session,
+        actor=AuditActor.REVIEWER.value,
+        actor_detail=actor_detail,
+        entity_type=entity_type.value,
+        entity_id=entity_id,
+        field=field,
+        old_value=old_value,
+        new_value=new_value,
+        reason=reason,
+        import_id=import_id,
     )
 
 
@@ -347,7 +350,7 @@ def _values_differ(left: dict[str, Any], right: PropertyRow) -> bool:
         current = getattr(right, column)
         if isinstance(current, Decimal):
             current = float(current)
-        if _is_missing(incoming) and _is_missing(current):
+        if is_missing(incoming) and is_missing(current):
             continue
         if isinstance(incoming, (int, float)) and isinstance(current, (int, float)):
             if float(incoming) != float(current):
@@ -396,6 +399,37 @@ def _lineage_payload(decision_values: dict[str, Any], winning: dict[str, str], r
 
 def _trusted_disposition(disposition: Disposition) -> bool:
     return disposition in {Disposition.TRUSTED, Disposition.FLAGGED}
+
+
+def _add_match_candidate(
+    session: Session,
+    record_rows: dict[str, RecordRow],
+    cluster_id: UUID,
+    left_key: str,
+    right_key: str,
+    *,
+    score: float,
+    reason: str,
+    strategy_id: str,
+    blocking_key: str,
+    decision: str,
+) -> None:
+    left = record_rows.get(left_key)
+    right = record_rows.get(right_key)
+    if left is None or right is None:
+        return
+    session.add(
+        MatchCandidateRow(
+            cluster_id=cluster_id,
+            left_record_id=left.id,
+            right_record_id=right.id,
+            score=score,
+            reason=reason,
+            strategy_id=strategy_id,
+            blocking_key=blocking_key,
+            decision=decision,
+        )
+    )
 
 
 def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCreateResponse:
@@ -474,27 +508,30 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
         record_rows[working.record_key] = record_row
     session.flush()
 
-    persistable = persistable_match_result(matched, merged)
-    persistable_by_key = {item["cluster_key"]: item for item in persistable}
-    match_members = {cluster.cluster_key: list(cluster.member_record_keys) for cluster in matched.clusters}
+    match_by_key = {cluster.cluster_key: cluster for cluster in matched.clusters}
     cluster_rows: dict[str, MatchClusterRow] = {}
+    member_keys_by_cluster: dict[str, list[str]] = {}
     for decision in merged.decisions:
-        payload = persistable_by_key.get(decision.cluster_key)
-        if payload is not None:
-            member_keys = list(payload["member_record_keys"])
-        elif decision.cluster_key in match_members:
-            member_keys = match_members[decision.cluster_key]
-        elif decision.cluster_key.startswith("singleton:"):
-            member_keys = [decision.cluster_key.removeprefix("singleton:")]
+        matched_cluster = match_by_key.get(decision.cluster_key)
+        if matched_cluster is not None:
+            member_keys = list(matched_cluster.member_record_keys)
+            blocking_key = matched_cluster.blocking_key
         else:
             member_keys = []
-        blocking_key = payload["blocking_key"] if payload is not None else decision.cluster_key
-        status = payload["status"] if payload is not None else cluster_status_for(decision).value
+            seen_keys: set[str] = set()
+            for candidate in decision.field_candidates:
+                if candidate.record_key not in seen_keys:
+                    seen_keys.add(candidate.record_key)
+                    member_keys.append(candidate.record_key)
+            if not member_keys and decision.cluster_key.startswith("singleton:"):
+                member_keys = [decision.cluster_key.removeprefix("singleton:")]
+            blocking_key = decision.cluster_key
+        member_keys_by_cluster[decision.cluster_key] = member_keys
         cluster_row = MatchClusterRow(
             import_id=import_row.id,
             cluster_key=decision.cluster_key,
             blocking_key=blocking_key,
-            status=status,
+            status=cluster_status_for(decision).value,
             member_record_ids=[str(record_rows[key].id) for key in member_keys if key in record_rows],
         )
         session.add(cluster_row)
@@ -506,46 +543,37 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
         if cluster_row is None:
             continue
         for candidate in cluster.candidates:
-            left = record_rows.get(candidate.left_record_key)
-            right = record_rows.get(candidate.right_record_key)
-            if left is None or right is None:
-                continue
-            session.add(
-                MatchCandidateRow(
-                    cluster_id=cluster_row.id,
-                    left_record_id=left.id,
-                    right_record_id=right.id,
-                    score=candidate.score,
-                    reason=candidate.reason,
-                    strategy_id=candidate.strategy_id,
-                    blocking_key=candidate.blocking_key,
-                    decision=candidate.decision.value,
-                )
+            _add_match_candidate(
+                session,
+                record_rows,
+                cluster_row.id,
+                candidate.left_record_key,
+                candidate.right_record_key,
+                score=candidate.score,
+                reason=candidate.reason,
+                strategy_id=candidate.strategy_id,
+                blocking_key=candidate.blocking_key,
+                decision=candidate.decision.value,
             )
 
     for draft in matched.review_item_drafts:
         left_key = str(draft.payload.get("left_record_key", ""))
         right_key = str(draft.payload.get("right_record_key", ""))
-        left = record_rows.get(left_key)
-        right = record_rows.get(right_key)
-        if left is None or right is None:
-            continue
         # Weak pairs are not auto-clustered; attach the candidate to the left singleton.
-        singleton_key = f"singleton:{left_key}"
-        cluster_row = cluster_rows.get(singleton_key)
+        cluster_row = cluster_rows.get(f"singleton:{left_key}")
         if cluster_row is None:
             continue
-        session.add(
-            MatchCandidateRow(
-                cluster_id=cluster_row.id,
-                left_record_id=left.id,
-                right_record_id=right.id,
-                score=float(draft.payload.get("score", 0)),
-                reason=draft.reason,
-                strategy_id=str(draft.payload.get("strategy_id", pack.matcher.strategy_id)),
-                blocking_key=str(draft.payload.get("blocking_key", "")),
-                decision="review",
-            )
+        _add_match_candidate(
+            session,
+            record_rows,
+            cluster_row.id,
+            left_key,
+            right_key,
+            score=float(draft.payload.get("score", 0)),
+            reason=draft.reason,
+            strategy_id=str(draft.payload.get("strategy_id", pack.matcher.strategy_id)),
+            blocking_key=str(draft.payload.get("blocking_key", "")),
+            decision="review",
         )
 
     entity_ids: dict[tuple[str, str], UUID] = {
@@ -561,11 +589,7 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
 
     for decision in merged.decisions:
         cluster_row = cluster_rows[decision.cluster_key]
-        member_keys = [
-            key
-            for key, row in record_rows.items()
-            if str(row.id) in cluster_row.member_record_ids
-        ]
+        member_keys = member_keys_by_cluster[decision.cluster_key]
         existing = _find_existing_property(
             session,
             decision.canonical_values.get("address"),
@@ -768,10 +792,6 @@ def run_import(session: Session, filename: str, file_bytes: bytes) -> ImportCrea
     )
 
 
-def _page(total: int, limit: int, offset: int) -> PageMeta:
-    return PageMeta(total=total, limit=limit, offset=offset)
-
-
 def _import_summary(row: ImportRow) -> ImportSummary:
     metrics = row.summary_metrics or {}
     quality = metrics.get("quality") or {}
@@ -802,7 +822,7 @@ def list_imports(
         count_query = count_query.where(ImportRow.status == status)
     total = int(session.scalar(count_query) or 0)
     rows = session.scalars(query.order_by(ImportRow.created_at.desc()).limit(limit).offset(offset)).all()
-    return [_import_summary(row) for row in rows], _page(total, limit, offset)
+    return [_import_summary(row) for row in rows], PageMeta(total=total, limit=limit, offset=offset)
 
 
 def get_import(session: Session, import_id: UUID) -> ImportDetail | None:
@@ -869,11 +889,7 @@ def list_review_items(
     rows = session.scalars(
         query.order_by(ReviewItemRow.created_at.desc()).limit(limit).offset(offset)
     ).all()
-    return [_review_summary(row) for row in rows], _page(total, limit, offset)
-
-
-def _issue_out(payload: dict[str, Any]) -> IssueOut:
-    return IssueOut.model_validate(payload)
+    return [_review_summary(row) for row in rows], PageMeta(total=total, limit=limit, offset=offset)
 
 
 def get_cluster(session: Session, cluster_id: UUID) -> ClusterDetail | None:
@@ -893,7 +909,7 @@ def get_cluster(session: Session, cluster_id: UUID) -> ClusterDetail | None:
                 source=record.source_normalized,
                 disposition=Disposition(record.disposition),
                 working_values=dict(record.working_values),
-                issues=[_issue_out(issue) for issue in record.issues],
+                issues=[IssueOut.model_validate(issue) for issue in record.issues],
             )
         )
         for field in V1_FIELD_NAMES:
@@ -1153,8 +1169,6 @@ def _apply_edit(
         for field, value in values.items():
             raw_values[field] = None if value is None else str(value)
             old = record.working_values.get(field)
-            record.working_values = dict(record.working_values)
-            record.working_values[field] = value
             _reviewer_audit(
                 session,
                 import_id=item.import_id,
@@ -1329,7 +1343,7 @@ def list_properties(
         count_query = count_query.where(clause)
     total = int(session.scalar(count_query) or 0)
     rows = session.scalars(query.order_by(PropertyRow.created_at.desc()).limit(limit).offset(offset)).all()
-    return [_property_summary(row) for row in rows], _page(total, limit, offset)
+    return [_property_summary(row) for row in rows], PageMeta(total=total, limit=limit, offset=offset)
 
 
 def _audit_out(row: AuditEventRow) -> AuditEventOut:

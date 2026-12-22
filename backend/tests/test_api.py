@@ -4,72 +4,14 @@ from __future__ import annotations
 
 import csv
 import io
-from collections.abc import Iterator
 
-import pytest
 from fastapi.testclient import TestClient
 
 from app.contracts.api import API_ROUTES, EXPORT_CSV_COLUMNS
 from app.contracts.field_catalog import REQUIRED_HEADERS
-from app.db import configure_engine, init_db
+from app.db import configure_engine
 from app.main import app
-
-
-def _csv_bytes(rows: list[dict[str, str]], headers: list[str] | None = None) -> bytes:
-    fieldnames = headers or [
-        "address",
-        "city",
-        "state",
-        "zip",
-        "property_type",
-        "beds",
-        "baths",
-        "sqft",
-        "year_built",
-        "lot_sqft",
-        "list_price",
-        "status",
-        "source",
-        "listed_date",
-    ]
-    buffer = io.StringIO()
-    writer = csv.DictWriter(buffer, fieldnames=fieldnames, extrasaction="ignore")
-    writer.writeheader()
-    for row in rows:
-        writer.writerow(row)
-    return buffer.getvalue().encode("utf-8")
-
-
-def _clean_row(**overrides: str) -> dict[str, str]:
-    row = {
-        "address": "18 Willow Avenue",
-        "city": "Lakeside",
-        "state": "IL",
-        "zip": "60000",
-        "property_type": "Single Family",
-        "beds": "3",
-        "baths": "2",
-        "sqft": "1600",
-        "year_built": "1998",
-        "lot_sqft": "7000",
-        "list_price": "250000",
-        "status": "Active",
-        "source": "County Records",
-        "listed_date": "2020-05-17",
-    }
-    row.update(overrides)
-    return row
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch) -> Iterator[TestClient]:
-    db_path = tmp_path / "api.db"
-    url = f"sqlite:///{db_path.as_posix()}"
-    monkeypatch.setenv("DATABASE_URL", url)
-    configure_engine(url)
-    init_db()
-    with TestClient(app) as test_client:
-        yield test_client
+from tests.helpers import clean_row, csv_bytes
 
 
 def _upload(client: TestClient, content: bytes, filename: str = "listings.csv"):
@@ -87,7 +29,7 @@ def test_product_routes_are_registered() -> None:
 
 
 def test_upload_stages_file_and_returns_report(client: TestClient) -> None:
-    response = _upload(client, _csv_bytes([_clean_row()]))
+    response = _upload(client, csv_bytes([clean_row()]))
     assert response.status_code == 200
     created = response.json()
     assert created["status"] == "completed"
@@ -105,7 +47,7 @@ def test_upload_stages_file_and_returns_report(client: TestClient) -> None:
 
 
 def test_bad_headers_leave_canonical_rows_unchanged(client: TestClient) -> None:
-    first = _upload(client, _csv_bytes([_clean_row()]))
+    first = _upload(client, csv_bytes([clean_row()]))
     assert first.status_code == 200
     before = client.get("/api/properties").json()
     assert before["page"]["total"] == 1
@@ -114,7 +56,7 @@ def test_bad_headers_leave_canonical_rows_unchanged(client: TestClient) -> None:
     bad_headers = [name for name in REQUIRED_HEADERS if name != "address"]
     failed = _upload(
         client,
-        _csv_bytes([{"city": "Lakeside", "state": "IL", "zip": "60000", "list_price": "1", "source": "County Records"}], headers=bad_headers),
+        csv_bytes([{"city": "Lakeside", "state": "IL", "zip": "60000", "list_price": "1", "source": "County Records"}], headers=bad_headers),
         filename="bad.csv",
     )
     assert failed.status_code == 400
@@ -128,7 +70,7 @@ def test_bad_headers_leave_canonical_rows_unchanged(client: TestClient) -> None:
 
 
 def test_review_actions_persist(client: TestClient) -> None:
-    response = _upload(client, _csv_bytes([_clean_row(address="")]))
+    response = _upload(client, csv_bytes([clean_row(address="")]))
     assert response.status_code == 200
     items = client.get("/api/review-items", params={"status": "open"}).json()["items"]
     assert items
@@ -151,7 +93,7 @@ def test_review_actions_persist(client: TestClient) -> None:
 
 
 def test_export_returns_trusted_csv(client: TestClient) -> None:
-    uploaded = _upload(client, _csv_bytes([_clean_row()]))
+    uploaded = _upload(client, csv_bytes([clean_row()]))
     assert uploaded.status_code == 200
     export = client.get("/api/exports/properties.csv")
     assert export.status_code == 200
@@ -165,7 +107,7 @@ def test_export_returns_trusted_csv(client: TestClient) -> None:
 
 
 def test_persistence_survives_new_session(client: TestClient, tmp_path, monkeypatch) -> None:
-    uploaded = _upload(client, _csv_bytes([_clean_row(address="90 Cedar Court")]))
+    uploaded = _upload(client, csv_bytes([clean_row(address="90 Cedar Court")]))
     assert uploaded.status_code == 200
     import_id = uploaded.json()["id"]
     properties = client.get("/api/properties").json()["items"]
@@ -195,10 +137,10 @@ def test_rules_are_read_only(client: TestClient) -> None:
 def test_cluster_detail_is_available_after_duplicate_import(client: TestClient) -> None:
     response = _upload(
         client,
-        _csv_bytes(
+        csv_bytes(
             [
-                _clean_row(address="12 Pine St.", source="County Records"),
-                _clean_row(address="12 pine street", source="Partner Feed"),
+                clean_row(address="12 Pine St.", source="County Records"),
+                clean_row(address="12 pine street", source="Partner Feed"),
             ]
         ),
     )

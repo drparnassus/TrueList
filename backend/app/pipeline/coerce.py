@@ -9,7 +9,6 @@ from datetime import date
 from typing import Any
 
 from app.contracts.enums import (
-    AuditActor,
     DateParseOutcome,
     EntityType,
     ErrorType,
@@ -28,6 +27,7 @@ from app.contracts.types import (
     RawRecordDraft,
     WorkingRecord,
 )
+from app.pipeline.audit import audit_event
 
 _WHITESPACE = re.compile(r"\s+")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
@@ -42,7 +42,7 @@ _ZIP_ALLOWED = re.compile(r"^[\d\s-]+$")
 _ISO_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
 
-def _is_missing(value: Any) -> bool:
+def is_missing(value: Any) -> bool:
     if value is None:
         return True
     if isinstance(value, str) and value.strip() == "":
@@ -268,7 +268,7 @@ class CatalogCoerceStage:
             if field_zip_class is not None:
                 zip_class = field_zip_class
 
-            coerced = (not _is_missing(original)) and original != working
+            coerced = (not is_missing(original)) and original != working
 
             lineage.append(
                 FieldLineage(
@@ -291,8 +291,7 @@ class CatalogCoerceStage:
                     )
                 )
                 audit_events.append(
-                    AuditEventDraft(
-                        actor=AuditActor.PIPELINE,
+                    audit_event(
                         actor_detail="coerce",
                         entity_type=EntityType.RECORD,
                         entity_key=record_key,
@@ -322,8 +321,8 @@ class CatalogCoerceStage:
             zip_class=zip_class,
             date_outcomes=date_outcomes,
             lineage=lineage,
-            inbound_id=None if _is_missing(inbound_id) else str(inbound_id),
-            inbound_record_id=None if _is_missing(inbound_record_id) else str(inbound_record_id),
+            inbound_id=None if is_missing(inbound_id) else str(inbound_id),
+            inbound_record_id=None if is_missing(inbound_record_id) else str(inbound_record_id),
         )
         return record, issues, audit_events
 
@@ -333,7 +332,7 @@ class CatalogCoerceStage:
         original: Any,
         rule_pack: RulePack,
     ) -> tuple[Any, DateParseOutcome | None, ZipClass | None]:
-        if _is_missing(original):
+        if is_missing(original):
             if spec.field_type == FieldType.DATE:
                 return None, DateParseOutcome.MISSING, None
             if spec.field_type == FieldType.ZIP:
@@ -346,7 +345,7 @@ class CatalogCoerceStage:
         zip_class: ZipClass | None = None
 
         for normalizer in spec.normalizers:
-            if _is_missing(value) and normalizer != "date_parse":
+            if is_missing(value) and normalizer != "date_parse":
                 break
             if normalizer == "trim" and isinstance(value, str):
                 value = trim(value)

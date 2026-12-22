@@ -31,18 +31,11 @@ from app.contracts.types import (
     ReviewItemDraft,
     WorkingRecord,
 )
-from app.pipeline.address import address_tokens, normalize_address, token_overlap
+from app.pipeline.address import address_tokens, token_overlap
 from app.pipeline.audit import audit_event
+from app.pipeline.coerce import is_missing
 
 STRATEGY_ID = "v1_address"
-
-
-def _is_missing(value: object) -> bool:
-    if value is None:
-        return True
-    if isinstance(value, str) and value.strip() == "":
-        return True
-    return False
 
 
 def _pair_keys(left: str, right: str) -> tuple[str, str]:
@@ -51,7 +44,7 @@ def _pair_keys(left: str, right: str) -> tuple[str, str]:
 
 def _usable_zip(record: WorkingRecord) -> str | None:
     zip_code = record.working_values.get("zip")
-    if _is_missing(zip_code):
+    if is_missing(zip_code):
         return None
     if record.zip_class not in {ZipClass.FIVE_DIGIT, ZipClass.ZIP_PLUS_4, None}:
         return None
@@ -61,7 +54,7 @@ def _usable_zip(record: WorkingRecord) -> str | None:
 
 def _state(record: WorkingRecord) -> str | None:
     state = record.working_values.get("state")
-    if _is_missing(state):
+    if is_missing(state):
         return None
     text = str(state).strip().upper()
     if len(text) != 2 or not text.isalpha():
@@ -108,11 +101,8 @@ class AddressMatcherV1:
         prepared: list[tuple[WorkingRecord, str | None, tuple[str, ...], str | None, str | None]] = []
         for record in records:
             address = record.working_values.get("address")
-            tokens = address_tokens(None if _is_missing(address) else str(address), aliases)
-            normalized = normalize_address(
-                None if _is_missing(address) else str(address),
-                aliases,
-            )
+            tokens = address_tokens(None if is_missing(address) else str(address), aliases)
+            normalized = " ".join(tokens) if tokens else None
             prepared.append((record, normalized, tokens, _state(record), _usable_zip(record)))
 
         pairs: dict[tuple[str, str], CandidatePair] = {}

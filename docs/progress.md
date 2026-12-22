@@ -58,6 +58,54 @@ AgentR reviews do not change Current state or Next agent.
   - Current state and Next agent unchanged.
   - Later AgentR passes should treat unused freeze symbols as allowed unless they add extra dependencies, duplicate runtime logic, or reopen contracts.
 
+### 2026-12-22 — AgentR — whole backend implementation
+
+- Status: changes applied
+- Model tier: High
+- Review scope: whole backend implementation since Agent 0. Extra attention: `backend/app/services.py`, `backend/app/db.py`, duplicated pipeline helpers, Agent 4 tests. Frontend restyle and Agent 6 CI/deploy were out of scope.
+- Findings:
+  - `_is_missing` was copied in coerce, validate, match, merge, and services. Coerce and validate built `AuditEventDraft` by hand while match and merge used `audit_event()`.
+  - `AddressMatcherV1` tokenized each address twice through `address_tokens()` and `normalize_address()`.
+  - `run_import` mixed `persistable_match_result()` with singleton fallbacks, rebuilt member keys from stored ids, and wrote match candidates in two loops.
+  - `_PROPERTY_COLUMNS` repeated catalog names. `_count_issues` accepted dicts that callers never passed. `ensure_rule_pack` had an unused `pack=` argument. `_apply_edit` wrote raw values that coerce immediately replaced. Pipeline and reviewer audits built `AuditEventRow` separately.
+  - Agent 4 tests duplicated CSV helpers and SQLite client setup. `conftest.py` still inserted `backend/` on `sys.path` after `pytest.ini` set `pythonpath`.
+  - `db.py` matched the Neon/Lambda session design and added no extra libraries. Optional engine-setup cleanup was not treated as a main proposal.
+  - Frozen Agent 0 symbols, dual rule storage, the matcher strategy interface, and stored pipeline objects were left in place.
+- Recommendations:
+  - Share one missing-value helper; route coerce and validate audits through `audit_event()`; derive normalized addresses from tokens already computed.
+  - Persist clusters from merge decisions and match clusters; write candidates through one row builder; reuse stored member keys.
+  - Derive `_PROPERTY_COLUMNS` from the catalog; count only `Issue` objects; drop unused wrappers and the unused pack argument; share audit-row construction; remove the overwritten edit assignment.
+  - Point Agent 4 tests at shared fixtures.
+  - Leave open behavior issues unfixed in this pass.
+- Approved changes:
+  - User approved the main proposals and asked to keep open issues open and documented.
+  - Applied items 1-9 from the first-pass review. Did not apply the optional `db.py` cleanup.
+- Files changed:
+  - `backend/app/pipeline/coerce.py`
+  - `backend/app/pipeline/validate.py`
+  - `backend/app/pipeline/match.py`
+  - `backend/app/pipeline/merge.py`
+  - `backend/app/services.py`
+  - `backend/tests/helpers.py`
+  - `backend/tests/conftest.py`
+  - `backend/tests/test_api.py`
+  - `backend/tests/test_health.py`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pytest -q`
+- Tests: 63 passed
+- Open issues:
+  - Source-level quality snapshots copy import-wide `counts_before` / `counts_after`.
+  - `_working_from_record()` drops `zip_class` and `date_outcomes`, so a review edit revalidates other rows in the import with incomplete ZIP/date state.
+  - `_jsonable()` converts top-level `Decimal` values only. Nested dicts can still hold `Decimal`.
+  - Weak-match approve rematches from records whose issues were cleared.
+  - Starlette still warns that TestClient prefers `httpx2` over `httpx`.
+  - `SourcePrecedence.known_sources_present` only rejects duplicate labels; it does not check that known sources are present.
+- Notes:
+  - Current state and Next agent unchanged.
+  - `backend/app/services.py.bak` is a pre-simplification backup of the Agent 4 orchestrator. Keep it until the user confirms the backup can be deleted.
+  - `persistable_match_result()` remains for the Agent 3 merge test. Runtime import persistence now reads merge decisions and match clusters directly.
+
 ## Log
 
 ### YYYY-MM-DD — Agent N — short slice name
