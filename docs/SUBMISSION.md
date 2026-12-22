@@ -8,7 +8,7 @@ Send all of this in one message or form submission. Check every box first.
 - Track 3 Messy propert data
 - https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/
 - Not required
-- https://github.com/drparnassus/TrueLis
+- https://github.com/drparnassus/TrueList
 - https://youtu.be/RPHXpzJ83_g
 - https://github.com/drparnassus/TrueList/tree/main/docs/ai_history
 - Included in repository in docs/
