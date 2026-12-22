@@ -4,9 +4,10 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Agent 0, freeze contracts
-- Next agent: Agent 1, scaffold
+- Last completed agent: Agent 3, match and merge
+- Next agent: Agent 4, API and persistence
 - Blockers: none
+- Frontend: Agent 5 is one pass after Agent 4, against the real API. Do not start Agent 5a or a mocked shell. Earlier log notes that mention Agent 5a are superseded.
 
 ## Review agents
 
@@ -101,3 +102,108 @@ AgentR reviews do not change Current state or Next agent.
   - SQLAlchemy metadata lives on `app.contracts.models.Base`. Agent 4 owns engine/session wiring.
   - Pipeline stage order is `stage → coerce → validate → match → merge`. Agent 2 implements coerce/validate. Agent 3 implements match/merge. Agent 4 orchestrates staging and persistence.
   - Keep `backend/tests/conftest.py` on the path so `app` imports work from the repo root.
+
+### 2026-12-22 — Agent 1 — scaffold
+
+- Status: done
+- Model tier: Low / fast
+- Files changed:
+  - `backend/app/main.py`
+  - `backend/requirements.txt`
+  - `backend/tests/test_health.py`
+  - `pytest.ini`
+  - `frontend/` Vite React TS Tailwind app
+  - `.env.example`
+  - `.github/workflows/ci.yml`
+  - `scripts/run-backend.sh`
+  - `scripts/run-frontend.sh`
+  - `scripts/test.sh`
+  - `.gitignore`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pip install "fastapi>=0.115" "uvicorn[standard]>=0.32" "httpx>=0.27" "sqlalchemy>=2.0" "pydantic>=2.0" pytest`
+  - `npm create vite@latest frontend -- --template react-ts`
+  - `npm install` and `npm install tailwindcss @tailwindcss/vite` in `frontend/`
+  - `npm run build` in `frontend/`
+  - `python -c "from app.main import app"`
+  - `python -m pytest --collect-only -q`
+  - `python -m pytest -q`
+  - `python -m uvicorn app.main:app --host 127.0.0.1 --port 8000`
+  - `curl http://127.0.0.1:8000/health`
+- Tests: 12 passed (`test_contracts.py` 11, `test_health.py` 1)
+- Open issues:
+  - FastAPI TestClient warns that Starlette prefers `httpx2` over `httpx`. Tests still pass with `httpx`.
+  - `.github/workflows/ci.yml` is a placeholder. Agent 6 owns the real CI and deploy workflow.
+  - Default rule-pack values, alias maps, and residential bounds are not written; Agent 2 owns the pack data.
+- Notes for the next agent:
+  - Install backend deps with `python -m pip install -r backend/requirements.txt`.
+  - Run the API with `bash scripts/run-backend.sh` from the repo root. Health check is `GET /health`.
+  - Run the SPA with `bash scripts/run-frontend.sh`. Vite proxies `/api` and `/health` to `http://127.0.0.1:8000`.
+  - Run tests with `bash scripts/test.sh` or `python -m pytest -q` from the repo root. `pytest.ini` sets `pythonpath = backend`.
+  - Copy `.env.example` to `.env` and set `DATABASE_URL` locally. Do not commit `.env`.
+  - Product routes in `API_ROUTES` are still unimplemented. Agent 4 owns API and persistence. Agent 4 also owns engine/session wiring.
+  - Agent 2 should add coerce/validate under `backend/app/pipeline/` and the default pack under `backend/app/rules/`. Do not reopen `backend/app/contracts/`.
+  - Agent 5a may start the frontend shell against mocked API types. The current `frontend/src/App.tsx` is a placeholder only.
+  - Do not overwrite or relocate `backend/app/contracts/` or `backend/tests/test_contracts.py`.
+
+### 2026-12-22 — Agent 2 — coerce and validate
+
+- Status: done
+- Model tier: High
+- Files changed:
+  - `backend/app/pipeline/__init__.py`
+  - `backend/app/pipeline/stage.py`
+  - `backend/app/pipeline/coerce.py`
+  - `backend/app/pipeline/validate.py`
+  - `backend/app/rules/__init__.py`
+  - `backend/app/rules/loader.py`
+  - `backend/app/rules/default_pack.json`
+  - `backend/tests/helpers.py`
+  - `backend/tests/test_stage.py`
+  - `backend/tests/test_coerce.py`
+  - `backend/tests/test_validate.py`
+  - `backend/tests/test_rule_pack.py`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pytest -q`
+- Tests: 43 passed (`test_contracts.py` 11, `test_health.py` 1, Agent 2 tests 31)
+- Open issues:
+  - Address coerce currently trims and collapses whitespace. Suffix and token normalization for matching remain with Agent 3, using `matcher.street_suffix_aliases` from the default pack.
+  - FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+- Notes for the next agent:
+  - Load the active pack with `from app.rules.loader import load_default_rule_pack`. Changing a threshold is a pack edit.
+  - Stage with `CsvImportStage`, coerce with `CatalogCoerceStage`, validate with `RuleValidateStage`. Catalog is `FIELD_CATALOG`.
+  - Coerce writes `WorkingRecord` values, `zip_class`, `date_outcomes`, `source_normalized`, lineage, and coerce audit events. Ambiguous dates stay unresolved.
+  - Validate attaches missing, invalid, and suspicious issues from pack rules. `flag` keeps the working value. `review` drafts queue items and sets `pending_review`.
+  - City majority spelling by state+ZIP runs in validate and writes an audit event when it rewrites a minority spelling.
+  - Default residential bounds, alias maps, outlier settings, source precedence, and street-suffix aliases live in `backend/app/rules/default_pack.json`.
+  - Do not reopen `backend/app/contracts/`. Agent 3 owns match and merge. Agent 4 owns API orchestration and persistence. Agent 5a may still start the frontend shell against mocked API types.
+
+### 2026-12-22 — Agent 3 — match and merge
+
+- Status: done
+- Model tier: High
+- Files changed:
+  - `backend/app/pipeline/__init__.py`
+  - `backend/app/pipeline/address.py`
+  - `backend/app/pipeline/audit.py`
+  - `backend/app/pipeline/clusters.py`
+  - `backend/app/pipeline/match.py`
+  - `backend/app/pipeline/merge.py`
+  - `backend/tests/test_match.py`
+  - `backend/tests/test_merge.py`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pytest -q`
+- Tests: 55 passed (`test_contracts.py` 11, `test_health.py` 1, Agent 2 tests 31, Agent 3 tests 12)
+- Open issues:
+  - `MatchResult` has no records field, so `AddressMatchStage` writes identity issues and weak-match `pending_review` dispositions onto the incoming working records in place.
+  - FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+- Notes for the next agent:
+  - Normalize addresses with `normalize_address` / `address_tokens` and `rule_pack.matcher.street_suffix_aliases`. Coerce still leaves display addresses trimmed only.
+  - Match with `AddressMatchStage().match(records, pack, [AddressMatcherV1()])`. Exact normalized address + state auto-clusters. Same address + ZIP without a shared state, and token overlap at or above `token_overlap_review_threshold`, go to review. Inbound `id` is never used as identity.
+  - Merge with `ClusterMergeStage().merge(match.clusters, records, pack, FieldAwareMergePolicy())`. Singletons are merged too. Missing or invalid values fall through. Agreeing identity/physical fields prefer `source_precedence`. A majority cluster value discards a peer outlier and audits it. Two remaining valid disagreements open one `field_conflict` review item. `source`, `id`, and `record_id` do not open disagreement review.
+  - Persist clusters with `persistable_match_result(match_result, merge_result)`. Helpers key members by `record_key`; Agent 4 assigns UUIDs and writes rows.
+  - Build audit drafts with `app.pipeline.audit.audit_event`. Match and merge already emit drafts for auto-cluster, field selection, outlier discard, and merged losers.
+  - Weak-match review drafts live on `MatchResult.review_item_drafts`. Field-conflict drafts live on `MergeDecision.review_item_drafts`.
+  - Do not reopen `backend/app/contracts/`. Agent 4 owns API orchestration, Neon/Lambda sessions, and persistence. Do not start a mocked frontend shell.

@@ -1,0 +1,11 @@
+# Placeholder. Agent 6 owns CI and deploy.
+name: CI
+
+on:
+  workflow_dispatch:
+
+jobs:
+  placeholder:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Agent 6 owns CI and deploy."

@@ -1,0 +1,334 @@
+{
+  "id": "default",
+  "name": "Default residential",
+  "version": "1.0.0",
+  "canonical_sources": [
+    "County Records",
+    "Legacy System",
+    "Partner Feed",
+    "Agent Listing",
+    "Manual Entry"
+  ],
+  "property_type_values": ["Single Family", "Duplex", "Townhouse"],
+  "status_values": ["New", "Active", "Pending"],
+  "source_aliases": {
+    "county_records": "County Records",
+    "county": "County Records",
+    "legacy_system": "Legacy System",
+    "legacy": "Legacy System",
+    "partner_feed": "Partner Feed",
+    "partner": "Partner Feed",
+    "agent_listing": "Agent Listing",
+    "agent": "Agent Listing",
+    "manual_entry": "Manual Entry",
+    "manual": "Manual Entry"
+  },
+  "city_aliases": {
+    "nyc": "New York",
+    "new york city": "New York",
+    "st louis": "Saint Louis",
+    "st. louis": "Saint Louis",
+    "saint louis": "Saint Louis"
+  },
+  "enum_aliases": {
+    "property_type": {
+      "singlefamily": "Single Family",
+      "single family home": "Single Family",
+      "sfh": "Single Family",
+      "townhome": "Townhouse",
+      "town house": "Townhouse"
+    },
+    "status": {
+      "activelisting": "Active",
+      "under contract": "Pending"
+    }
+  },
+  "source_precedence": {
+    "identity_and_physical": [
+      "County Records",
+      "Legacy System",
+      "Partner Feed",
+      "Agent Listing",
+      "Manual Entry"
+    ],
+    "listing": [
+      "Partner Feed",
+      "Agent Listing",
+      "Manual Entry",
+      "Legacy System",
+      "County Records"
+    ],
+    "estimate": [
+      "Partner Feed",
+      "Agent Listing",
+      "Manual Entry",
+      "Legacy System",
+      "County Records"
+    ]
+  },
+  "matcher": {
+    "strategy_id": "v1_address",
+    "exact_cluster_keys": ["normalized_address", "state"],
+    "weak_candidate_keys": ["normalized_address", "zip"],
+    "token_overlap_review_threshold": 0.8,
+    "trust_inbound_property_id": false,
+    "street_suffix_aliases": {
+      "st": "street",
+      "str": "street",
+      "street": "street",
+      "ave": "avenue",
+      "av": "avenue",
+      "avenue": "avenue",
+      "rd": "road",
+      "road": "road",
+      "blvd": "boulevard",
+      "boulevard": "boulevard",
+      "dr": "drive",
+      "drive": "drive",
+      "ln": "lane",
+      "lane": "lane",
+      "ct": "court",
+      "court": "court",
+      "cir": "circle",
+      "circle": "circle",
+      "pl": "place",
+      "place": "place",
+      "ter": "terrace",
+      "terrace": "terrace",
+      "hwy": "highway",
+      "highway": "highway",
+      "pkwy": "parkway",
+      "parkway": "parkway",
+      "trl": "trail",
+      "trail": "trail",
+      "way": "way",
+      "aly": "alley",
+      "alley": "alley",
+      "sq": "square",
+      "square": "square"
+    }
+  },
+  "merge": {
+    "auto_merge_on_consensus": true,
+    "discard_cluster_outliers": true,
+    "review_on_valid_disagreement": true,
+    "unknown_source_rank_last": true
+  },
+  "outlier": {
+    "method": "mad",
+    "min_sample_size": 8,
+    "mad_threshold": 3.5,
+    "iqr_multiplier": 1.5,
+    "peer_group_fields": ["city", "property_type"]
+  },
+  "current_year_override": null,
+  "rules": [
+    {
+      "id": "missing_required",
+      "fields": ["address", "city", "state", "source"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "missing",
+      "parameters": {"check": "required"},
+      "description": "Required identity and source values cannot be empty."
+    },
+    {
+      "id": "missing_important",
+      "fields": ["zip", "property_type", "beds", "baths", "sqft", "year_built", "list_price", "status"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "missing",
+      "parameters": {"check": "missing_important"},
+      "description": "Important optional fields that are empty are flagged, not treated as invalid."
+    },
+    {
+      "id": "parseable_values",
+      "fields": ["beds", "baths", "sqft", "year_built", "lot_sqft", "list_price", "arv_estimate", "repair_estimate", "rent_estimate_monthly", "days_listed"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "parseable"},
+      "description": "A present value that cannot be coerced to the field type is invalid."
+    },
+    {
+      "id": "state_code",
+      "fields": ["state"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "state_code"},
+      "description": "State must be a 2-letter code after normalization."
+    },
+    {
+      "id": "zip_pattern",
+      "fields": ["zip"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "zip_pattern"},
+      "description": "ZIP must be digits, optionally with a ZIP+4 hyphen."
+    },
+    {
+      "id": "zip_truncated",
+      "fields": ["zip"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "zip_truncated"},
+      "description": "A ZIP shorter than 5 digits is a truncated identifier."
+    },
+    {
+      "id": "zip_wrong_length",
+      "fields": ["zip"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "zip_wrong_length"},
+      "description": "A ZIP that is not 5 or 9 digits, and is not truncated, is invalid."
+    },
+    {
+      "id": "enum_known",
+      "fields": ["property_type", "status"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "enum_known"},
+      "description": "Enum values still unknown after normalization are invalid."
+    },
+    {
+      "id": "calendar_date",
+      "fields": ["listed_date"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "calendar_date"},
+      "description": "Impossible or unparsable calendar dates are invalid."
+    },
+    {
+      "id": "date_ambiguity",
+      "fields": ["listed_date"],
+      "severity": "warning",
+      "action": "review",
+      "error_type": "suspicious",
+      "parameters": {"check": "date_ambiguity"},
+      "description": "When both day/month parses are legal, do not guess; send to review."
+    },
+    {
+      "id": "positive_values",
+      "fields": ["sqft", "lot_sqft", "list_price"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "positive"},
+      "description": "Area and list price cannot be negative or zero."
+    },
+    {
+      "id": "non_negative_values",
+      "fields": ["beds", "baths", "arv_estimate", "repair_estimate", "rent_estimate_monthly", "days_listed"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "non_negative"},
+      "description": "Counts and estimates cannot be negative."
+    },
+    {
+      "id": "money_bounds_list_price",
+      "fields": ["list_price"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "money_bounds", "min": 10000, "max": 20000000},
+      "description": "Residential list-price bounds. Policy values, not sample outliers."
+    },
+    {
+      "id": "money_bounds_arv_estimate",
+      "fields": ["arv_estimate"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "money_bounds", "min": 10000, "max": 20000000},
+      "description": "Residential ARV estimate bounds."
+    },
+    {
+      "id": "money_bounds_repair_estimate",
+      "fields": ["repair_estimate"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "money_bounds", "min": 0, "max": 5000000},
+      "description": "Residential repair-estimate bounds."
+    },
+    {
+      "id": "money_bounds_rent_estimate",
+      "fields": ["rent_estimate_monthly"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "money_bounds", "min": 0, "max": 50000},
+      "description": "Residential monthly rent-estimate bounds."
+    },
+    {
+      "id": "area_bounds_sqft",
+      "fields": ["sqft"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "area_bounds", "min": 200, "max": 20000},
+      "description": "Residential interior-area bounds."
+    },
+    {
+      "id": "area_bounds_lot_sqft",
+      "fields": ["lot_sqft"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "area_bounds", "min": 200, "max": 500000},
+      "description": "Residential lot-area bounds."
+    },
+    {
+      "id": "year_built_bounds",
+      "fields": ["year_built"],
+      "severity": "error",
+      "action": "review",
+      "error_type": "invalid",
+      "parameters": {"check": "year_built_bounds", "min_year": 1700, "max_year_offset": 1},
+      "description": "Year built is bounded relative to the current year."
+    },
+    {
+      "id": "outlier_numeric",
+      "fields": ["sqft", "lot_sqft", "list_price", "arv_estimate"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "outlier"},
+      "description": "Statistical outliers versus the import and versus city + property type peers."
+    },
+    {
+      "id": "ratio_list_price_arv",
+      "fields": ["list_price", "arv_estimate"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "cross_field_ratio", "numerator": "list_price", "denominator": "arv_estimate", "min_ratio": 0.2, "max_ratio": 2.0},
+      "description": "List price far from ARV estimate is suspicious."
+    },
+    {
+      "id": "ratio_price_per_sqft",
+      "fields": ["list_price", "sqft"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "price_per_sqft_peers", "min_ratio": 0.25, "max_ratio": 4.0},
+      "description": "Price per square foot far from peer median is suspicious."
+    },
+    {
+      "id": "city_majority_spelling",
+      "fields": ["city", "state", "zip"],
+      "severity": "warning",
+      "action": "flag",
+      "error_type": "suspicious",
+      "parameters": {"check": "city_majority"},
+      "description": "Prefer majority city spelling by state + ZIP; otherwise flag disagreement."
+    }
+  ]
+}

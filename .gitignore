@@ -1,6 +1,31 @@
 # Local copy of the challenge brief and seed data. Keep this off git.
 intern-build-challenge-main/
 
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.venv/
+venv/
+*.egg-info/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+frontend/dist-ssr/
+*.local
+
+# Logs and OS
+*.log
+.DS_Store
+.idea/
+
 # Docs
 # docs/
 # agents.md
