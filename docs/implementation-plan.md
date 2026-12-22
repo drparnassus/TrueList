@@ -1,6 +1,6 @@
 # TrueList implementation plan
 
-This is the build plan for later agent instances. Product decisions live in [design.md](design.md). Standing rules live in [../AGENTS.md](../AGENTS.md). Slice status lives in [progress.md](progress.md).
+This is the build plan for later agent instances. Product decisions live in [design.md](design.md). Standing rules live in [../AGENTS.md](../AGENTS.md). Slice status and review notes live in [progress.md](progress.md).
 
 ## Why the work is split
 
@@ -18,6 +18,8 @@ Give each agent only:
 - the files it owns
 - the acceptance checks for that slice
 
+AgentR is the exception: it may read the files in the review scope named in the request, including another agent's finished slice. That scope may be a slice, a file list, or the whole implementation.
+
 Do not give any agent:
 
 - Track 1 or Track 2 briefs
@@ -29,13 +31,15 @@ If a later agent believes a contract is wrong, it stops and reports the conflict
 
 Progress is recorded in [progress.md](progress.md). Each agent reads that file before starting. When the slice is done, the agent appends one entry and updates Current state. It does not rewrite earlier entries. The next agent reads the progress log plus its packet, not the previous chat.
 
+AgentR records its work in the Review agents section of [progress.md](progress.md). It does not change Current state or Next agent.
+
 You still start each chat, check the new log entry, and launch the next agent. 
 
 ## Model quality tiers
 
 Use the cheapest tier that can do the slice correctly. Spend high-end tokens only where a wrong assumption is expensive.
 
-- **High:** strongest available reasoning model. Use for contracts, cleaning semantics, matching and merge, and final integration. Examples: Claude Opus thinking high or max, GPT high or extra-high, Grok 4.7 high or extra-high.
+- **High:** strongest available reasoning model. Use for contracts, cleaning semantics, matching and merge, final integration, and AgentR reviews. Examples: Claude Opus thinking high or max, GPT high or extra-high, Grok 4.7 high or extra-high.
 - **Medium:** capable coding model, not max thinking. Use for API wiring, frontend flows, CI/CD, and tests that follow a written spec. Examples: Claude Sonnet medium or high, GPT medium or high, Grok 4.7 medium.
 - **Low / fast:** cheap fast model. Use for scaffolding, boilerplate, config files, and mechanical refactors after contracts exist. Examples: Composer fast, Grok 4.7 low or fast, GPT low or fast.
 
@@ -58,6 +62,8 @@ flowchart TD
 ```
 
 Frontend shell may start after Agent 0 and Agent 1, against mocked API types. Frontend flows wait for the real API. Match and merge wait for coerce and validate output types. Integration is last and does not add features.
+
+AgentR is not in this sequence. Run it only when asked, against a named review scope.
 
 ## Agent 0: Freeze contracts
 
@@ -143,6 +149,19 @@ The human creates Neon and AWS credentials. The agent must not ask for secret va
 
 Verify web UI in the browser when browser tools are available. Check the core flow, persistence after refresh, and a phone-width layout.
 
+## Agent R: Review
+
+- Model: High
+- Why: finding redundant logic, extra abstractions, unused code, extra dependencies, and overengineering needs judgment. A cheap pass tends to miss behavior-preserving simplifications or to recommend unsafe cuts.
+- When: only when asked. Not a build step, and not the next agent after a slice.
+- Goal: review the implementation for redundant logic, unnecessary abstractions, unused code, excessive dependencies, and overengineering. Recommend simplifications without changing behavior, interface contracts, or test coverage.
+- Review scope: named in the request. It may be a slice, a file list, or the whole implementation.
+- Reads: [../AGENTS.md](../AGENTS.md), [design.md](design.md), [progress.md](progress.md), frozen contracts, and the files in the named review scope
+- Does not: add features, reopen contracts, restyle the UI, or drop test coverage
+- First pass: report findings and recommended simplifications. Do not edit files.
+- After approval: AgentR applies only the approved items, then reruns the existing tests for the touched code.
+- Done when: the review is written. If edits were approved, those edits keep the same behavior, contracts, and tests, and AgentR has appended one Review agents entry in [progress.md](progress.md).
+
 ## Docs and submission
 
 - Model: Low or Medium, with human edit
@@ -164,13 +183,16 @@ Each fresh agent starts with this, plus only its owned files:
 - Done checks
 - Read and append [progress.md](progress.md)
 
+AgentR starts with the Agent R packet. Its first pass has no edit list. After approval, it may edit only the files needed for the approved simplifications.
+
 ## Token controls
 
 - One agent, one slice, one chat. Do not continue Agent 2's chat into Agent 5.
 - Prefer file paths over pasted file contents when the tool can read the repo.
 - Keep the messy CSV on disk. Agents read a few fixture rows or generate test data.
 - If an agent starts summarizing the whole product, stop it and restate the packet.
-- Use High for Agents 0, 2, 3, and 7 only, unless a Medium agent is stuck on a real logic bug.
+- Use High for Agents 0, 2, 3, 7, and AgentR only, unless a Medium agent is stuck on a real logic bug.
+- An AgentR review is its own chat. Do not continue a review chat into the next build slice.
 
 ## Challenge floor the later build must still hit
 
