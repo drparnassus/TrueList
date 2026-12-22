@@ -29,6 +29,10 @@ frontend/dist-ssr/
 # Local backups
 *.bak
 
+# Lambda package output
+build/
+lambda.zip
+
 # Docs
 # docs/
 # agents.md

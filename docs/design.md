@@ -8,7 +8,7 @@ This document records the design decisions for Track 3. It is the source of trut
 
 - Track: 3, Messy Property Data
 - One deployed URL
-- No login wall
+- No login wall during the private build. Submission may later add a login wall only with a demo account.
 - The product takes messy property CSVs in and produces data people can trust, with a record of what was fixed, what was flagged, and what a human still needs to decide
 
 Core flow:
@@ -51,7 +51,19 @@ This stack was chosen for fit with the target company's internal stack, build sp
 - GitHub Actions builds the Vite app and copies `frontend/dist` into the Lambda package.
 - FastAPI serves the SPA and `/api/*` from one Lambda.
 - Use a Lambda Function URL, not API Gateway.
-- Evaluators click one URL.
+- During the private build, the Function URL uses `AWS_IAM`. Callers must sign requests. A normal browser click cannot open it.
+- Keep the GitHub repository private until submission. Share it with evaluators if it stays private.
+
+### Private build and later submission
+
+Keep the repo and Function URL private while building.
+
+The challenge floor still needs a URL that works when clicked, and a public or shared repo. Before submission, choose one of these with explicit approval:
+
+- Share the private repo, then switch the Function URL to public `NONE` auth so evaluators can click one URL.
+- Share the private repo, keep a clickable URL, and add an app login wall with a demo account.
+
+Do not make the repo or Function URL public until that submission step is approved.
 
 ### Cost decisions
 
@@ -60,7 +72,7 @@ At challenge scale, monthly cost should stay $0:
 - Neon free tier
 - Lambda free tier
 - Function URL
-- GitHub Actions on a public repo
+- GitHub Actions on a private repo, using the included free compute allowance
 - No paid auth, queue, or object store
 
 ### Neon and Lambda
@@ -341,7 +353,7 @@ Required coverage:
 ## Requirement coverage
 
 - Import through the product, before/after counts by problem type, explainable dedupe, persisted review, export, tested rules
-- Deployed URL, end-to-end flow, persistence across refresh and redeploy, mobile layout
+- Deployed URL, end-to-end flow, persistence across refresh and redeploy, mobile layout. During the private build the Function URL is IAM-authenticated; submission later needs a clickable URL.
 - Auditability on coerce, merge, and review
 - Unseen-file ready: schema contract, typed pipeline, rule pack, no sample-value hardcoding
 - Optional extras deferred in UI, not in data model

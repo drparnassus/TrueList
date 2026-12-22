@@ -128,7 +128,7 @@ Prefer SVG icons over emoji icons in the UI.
 - Owns: GitHub Actions deploy workflow, Lambda zip layout, Function URL notes, env var names
 - Reads: stack, one-URL decision, local run commands
 - Does not: change product behavior to make deploy easier
-- Done when: `main` can run tests, build the SPA, package FastAPI plus static files, and document the live URL check
+- Done when: `main` can run tests, build the SPA, package FastAPI plus static files, and document the signed live URL check for the private IAM Function URL
 
 Any agent may ask the user to set up missing services or access. The agent asks for setup, not secret values. After the user confirms, the agent records the request and confirmation in [progress.md](progress.md). Agent 4 may request Neon and a local `DATABASE_URL`. Agent 6 may request Neon, AWS, a GitHub remote, and Actions secrets. Agent 7 may request a working live URL if deploy is not ready.
 
@@ -163,7 +163,7 @@ Verify web UI in the browser when browser tools are available. Check the core fl
 - README can be drafted by a Medium model from the challenge template and actual commands.
 - AI log and decision log should be written or heavily edited by the human. Those are scored as the candidate's judgment.
 - New markdown in the repo still needs explicit user approval before it is added.
-- Challenge submission also needs a public or shared repo, live URL, 3 to 5 minute walkthrough, AI history, start and end times, and hours worked.
+- Challenge submission also needs a public or shared repo, a clickable live URL, 3 to 5 minute walkthrough, AI history, start and end times, and hours worked. The private build may keep the repo private and the Function URL on `AWS_IAM` until an approved submission switch.
 
 ## Packet template
 

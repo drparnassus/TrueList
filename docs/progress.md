@@ -4,10 +4,11 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Agent 5, frontend
-- Next agent: Agent 6, CI and deploy
+- Last completed agent: Agent 6, CI and deploy
+- Next agent: Agent 7, integration
 - Blockers: none
 - Frontend: Agent 5 shipped the real-API screens. Agent 7 still owns end-to-end integration. Earlier log notes that mention Agent 5a are superseded.
+- Deploy: private GitHub repo and IAM-authenticated Lambda Function URL. Browser click does not open the live URL. Slice work is committed locally and has not been pushed.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
@@ -327,3 +328,46 @@ AgentR reviews do not change Current state or Next agent.
   - The UI calls the frozen product routes only. Cleaning stays in the pipeline and rule pack.
   - Estimate fields are labeled as estimates on property detail and review edit forms.
   - Agent 6 owns CI, Lambda packaging, and deploy. Agent 7 owns end-to-end integration, including a seed-file import through the product. Do not reopen `backend/app/contracts/`.
+
+### 2026-12-22 — Agent 6 — CI and deploy
+
+- Status: done
+- Model tier: Medium
+- Files changed:
+  - `.env.example`
+  - `.github/workflows/ci.yml`
+  - `.gitignore`
+  - `backend/app/main.py`
+  - `backend/app/lambda_handler.py`
+  - `backend/requirements.txt`
+  - `backend/tests/test_deploy.py`
+  - `scripts/package-lambda.sh`
+  - `scripts/deploy-lambda.sh`
+  - `scripts/lambda-trust.json`
+  - `docs/design.md`
+  - `docs/implementation-plan.md`
+  - `docs/progress.md`
+- Commands run:
+  - `python -m pip install -r backend/requirements.txt`
+  - `python -m pytest -q`
+  - `npm run build` in `frontend/`
+  - Docker Linux package: `bash scripts/package-lambda.sh`
+  - Local Lambda runtime smoke test for `/health`, `/`, and `/api/rules`
+  - `SKIP_LIVE_CHECK=1 AWS_PROFILE=truelist AWS_REGION=us-east-2 bash scripts/deploy-lambda.sh`
+  - Signed live checks for `/health`, `/`, `/api/rules`, and `/api/imports`
+- Tests: 66 passed. Signed live `GET /health` returned `{"status":"ok"}`. Unsigned `GET /health` returned 403.
+- Access:
+  - Requested: AWS CLI profile, least-privilege deploy policy, Lambda execution role, private GitHub remote, and Actions secrets. Asked for setup only, not secret values. Later asked the user to set Lambda `DATABASE_URL` in the AWS console.
+  - Confirmed: user configured profile `truelist`, region `us-east-2`, IAM user `truelist-deploy`, role `truelist-lambda-role`, private origin, Actions secrets, and Lambda `DATABASE_URL`. Secret values were not recorded.
+- Open issues:
+  - The live Function URL uses `AWS_IAM`, so a normal browser click cannot open the app.
+  - GitHub Actions has not run on the remote because this slice has not been pushed.
+  - Challenge submission still needs a later approved switch to a clickable URL, plus a public or shared repo.
+  - FastAPI TestClient still warns that Starlette prefers `httpx2` over `httpx`.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - Auth type is `AWS_IAM`. Sign requests with profile `truelist` in `us-east-2`. Do not make the URL public unless the user approves the submission switch.
+  - Do not read `.env` or Lambda environment values. `DATABASE_URL` is set on the function in the AWS console.
+  - Package with `bash scripts/package-lambda.sh` on Linux. Deploy with `AWS_PROFILE=truelist AWS_REGION=us-east-2 bash scripts/deploy-lambda.sh`.
+  - Local pytest still uses SQLite. Agent 7 owns end-to-end integration, including a seed-file import through the product.
+  - Do not reopen `backend/app/contracts/`. Do not commit or push unless the user asks.
