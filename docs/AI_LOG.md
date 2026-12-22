@@ -22,7 +22,7 @@ Paste or summarize the three prompts that most shaped the product. For each one,
 
 ## How I verified the work
 
-How do you know the core logic is right? Tests you wrote, numbers you checked by hand, edge cases you tried, code you read line by line. Be specific.
+I manually read every line of the AI-generated documentation and checked anything involving credentials or access permissions. Throughout development, I used separate review agents to inspect code, test coverage and completion claims. I also tested the deployed application myself by importing the messy CSV and examining the resulting export. This uncovered a problem with how flagged values were handled, which led to further changes to the validation policy and additional testing. I also manually reviewed the rules json file for sanity's sake.
 
 ## What I did without AI
 
