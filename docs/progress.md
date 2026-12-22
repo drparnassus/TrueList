@@ -4,11 +4,11 @@ Build agents read this file before starting a slice and append one Log entry whe
 
 ## Current state
 
-- Last completed agent: Public Function URL access
+- Last completed agent: Trust-policy deploy, demo reset, and re-import
 - Next agent: docs and submission, with human edit
 - Blockers: none
-- Frontend: public Function URL loads without AWS credentials. Import report is visible in the browser. Earlier live core-flow checks still apply.
-- Deploy: private GitHub repo `main` at `f5fdf70`. GitHub Actions run `51157560758` succeeded. Function URL auth remains `NONE` after deploy. Unsigned public API checks returned 200. Deploy now preserves the existing Function URL auth and resource policy. Deploy-user IAM restrictions were left unchanged. Database was not reset.
+- Frontend: public Function URL loads without AWS credentials. After the demo reset, the sample CSV was imported through the public Import screen. The latest report shows pack `1.0.1`. Trusted properties and the trusted export both contain 39 houses.
+- Deploy: private GitHub repo `main` at `34deeea`. GitHub Actions run `51165817066` succeeded. Function URL auth remains `NONE`. Live `/api/rules` serves pack `1.0.1` with money bounds, area bounds, outlier, and ratio checks on `review`. TrueList demo tables were truncated and the sample CSV was re-imported. Unresolved price and area anomalies are held for review and are absent from the trusted export.
 - Access: agents may ask the user to set up missing services. They must not request secret values in chat. Record setup requests and confirmations in the slice log, without secrets.
 
 ## Review agents
@@ -641,4 +641,33 @@ AgentR reviews do not change Current state or Next agent.
   - Deploy updates function code and runtime configuration only. It reads the existing Function URL and does not change auth type or the resource policy.
   - Keep the existing `truelist-deploy` IAM restrictions.
   - Do not change the database unless the user asks.
+  - Do not read `.env` or Lambda environment values.
+
+### 2026-12-22 — Trust-policy deploy, demo reset, and re-import
+
+- Status: done
+- Model tier: High
+- Files changed:
+  - `docs/progress.md`
+- Commands run:
+  - `git push origin HEAD:main` for `34deeea`
+  - `gh run watch 51165817066 --repo drparnassus/TrueList --exit-status`
+  - Truncated only the TrueList tables: `rule_packs`, `rules`, `imports`, `raw_records`, `records`, `match_clusters`, `match_candidates`, `properties`, `review_items`, `audit_events`, `quality_snapshots`
+  - Public UI import of the sample CSV on the Function URL Import screen
+  - Unsigned public checks for `/`, `/health`, `/api/rules`, `/api/imports`, `/api/review-items`, `/api/properties`, and `/api/exports/properties.csv`
+  - Browser checks of Import, Review, Properties, and Export trusted CSV
+- Tests: GitHub Actions run `51165817066` succeeded for `34deeea`. Live pack is `1.0.1`. After reset, all TrueList tables were empty. Re-import completed with 187 rows, 255 open reviews, and 39 trusted houses. Trusted export row count matched the trusted property list. Export rows stayed inside the pack money and area bounds, and list-price/ARV ratios stayed inside the pack range. 42 houses with open price or area reviews were untrusted and absent from the export. Public `/` and `/health` still returned 200.
+- Open issues:
+  - Known limitation: per-source quality counts still copy import-wide problem-type counts.
+  - Known limitation: source normalization can store `Agent_spreadsheet`, and concatenated known labels can miss precedence.
+  - Known limitation: exact matching still keys on normalized address + state, not city.
+  - Known limitation: missing important fields, including blank ZIP, still use `flag` and can remain in the trusted export.
+  - Known limitation: import report `trusted_count` stays at the import-time snapshot after later review actions. Open-review count is live.
+  - Known limitation: Properties list defaults to all houses, while export is trusted only. Search does not include source, despite the placeholder.
+  - This progress entry is local until the user asks to commit it.
+- Notes for the next agent:
+  - Live URL: `https://3tlucfdvcxa6seyatsbejjuxeq0fmehv.lambda-url.us-east-2.on.aws/`
+  - Auth type is `NONE`. Callers do not need to sign requests.
+  - Actions run: `https://github.com/drparnassus/TrueList/actions/runs/51165817066`
+  - Demo data is the fresh sample import under pack `1.0.1`. Do not reset the database unless the user asks.
   - Do not read `.env` or Lambda environment values.
