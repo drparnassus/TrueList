@@ -51,17 +51,15 @@ Do not use High for Vite scaffolding, Tailwind spacing, or GitHub Actions YAML o
 flowchart TD
   A0[Agent0_Contracts_High] --> A1[Agent1_Scaffold_Low]
   A1 --> A2[Agent2_CoerceValidate_High]
-  A1 --> A5a[Agent5_FrontendShell_Medium]
   A2 --> A3[Agent3_MatchMerge_High]
   A3 --> A4[Agent4_ApiPersist_Medium]
-  A4 --> A5b[Agent5_FrontendFlows_Medium]
-  A5a --> A5b
+  A4 --> A5[Agent5_Frontend_Medium]
   A4 --> A6[Agent6_CiDeploy_Medium]
-  A5b --> A7[Agent7_Integrate_High]
+  A5 --> A7[Agent7_Integrate_High]
   A6 --> A7
 ```
 
-Frontend shell may start after Agent 0 and Agent 1, against mocked API types. Frontend flows wait for the real API. Match and merge wait for coerce and validate output types. Integration is last and does not add features.
+Agent 5 is one pass and starts after Agent 4, against the real API. Do not start a mocked frontend shell before that. Match and merge wait for coerce and validate output types. Integration is last and does not add features.
 
 AgentR is not in this sequence. Run it only when asked, against a named review scope.
 
@@ -114,15 +112,12 @@ AgentR is not in this sequence. Run it only when asked, against a named review s
 ## Agent 5: Frontend
 
 - Model: Medium
-- Why: product judgment and mobile layout matter, but the API contract removes most design risk. Split into two passes if context gets tight: shell first, then flows.
+- Why: product judgment and mobile layout matter, but the API contract removes most design risk.
+- When: after Agent 4. Use the real API. Do not build a mocked shell first.
 - Owns: `frontend/` screens and API client
 - Reads: API schemas, screen list, core flow in [design.md](design.md)
 - Does not: reimplement cleaning in the browser
 - Done when: a user can import, read the report, resolve a review item, open history, export, and use the flow at phone width
-
-Pass 5a, after scaffold: layout, routing, mocked report and queue.
-
-Pass 5b, after API: real import, review, persist, export.
 
 Prefer SVG icons over emoji icons in the UI.
 
