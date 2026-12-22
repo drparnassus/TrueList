@@ -2,11 +2,9 @@
 
 This is the build plan for later agent instances. Product decisions live in [design.md](design.md). Standing rules live in [../AGENTS.md](../AGENTS.md). Slice status lives in [progress.md](progress.md).
 
-Do not start the 24-hour challenge clock until application implementation begins. This document does not itself implement the app.
-
 ## Why the work is split
 
-AI will write most of the code. One long-running agent will exhaust the context window and start contradicting earlier decisions. Split the work into fresh agent instances. Each instance gets a small packet, a frozen contract, and a hard file boundary.
+AI will write most of the code because one long-running agent will exhaust the context window and start contradicting earlier decisions. Split the work into fresh agent instances. Each instance gets a small packet, a frozen contract, and a hard file boundary.
 
 Paste from this file. Do not paste the whole design doc plus the challenge pack into every agent.
 
@@ -31,7 +29,7 @@ If a later agent believes a contract is wrong, it stops and reports the conflict
 
 Progress is recorded in [progress.md](progress.md). Each agent reads that file before starting. When the slice is done, the agent appends one entry and updates Current state. It does not rewrite earlier entries. The next agent reads the progress log plus its packet, not the previous chat.
 
-You still start each chat, check the new log entry, and launch the next agent. There are no separate handoff files.
+You still start each chat, check the new log entry, and launch the next agent. 
 
 ## Model quality tiers
 
